@@ -1,0 +1,16 @@
+{
+  "name": "catan",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Settlers of Catan against AI opponents hosted at wyslucha.com/catan/",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node --test worker/index.test.js test/catan.test.js",
+    "test:worker": "node --test worker/index.test.js"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

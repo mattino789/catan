@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Syntax and CSP checks
+        run: |
+          test -f public/index.html
+          test -f public/styles.css
+          node --check worker/index.js
+          for f in public/*.js; do
+            node --check "$f"
+          done
+          ! grep -qi "unsafe-inline" worker/index.js
+          ! grep -qiE '\sstyle=' public/index.html
+          ! grep -qiE '\son[a-z]+=' public/index.html
+
+      - name: Run unit and simulation tests
+        run: npm test

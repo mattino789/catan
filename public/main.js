@@ -1,0 +1,1413 @@
+import {
+  chooseDiscardCards,
+  chooseRobberHex,
+  chooseSetupRoad,
+  chooseSetupSettlement,
+  chooseStealTarget,
+  decideNextAiAction,
+  evaluateTradeOffer,
+} from './ai.js';
+import { sound } from './audio.js';
+import {
+  BUILDING_COSTS,
+  I18N,
+  RESOURCES,
+} from './constants.js';
+import {
+  buildCity,
+  buildRoad,
+  buildSettlement,
+  buyDevCard,
+  canAfford,
+  canPlayDevCard,
+  createGame,
+  endTurn,
+  executePlayerTrade,
+  getLegalCityVertices,
+  getLegalRoadEdges,
+  getLegalSettlementVertices,
+  getPublicVP,
+  getTotalVP,
+  getTradeRatio,
+  getVPBreakdown,
+  moveRobber,
+  placeSetupRoad,
+  placeSetupSettlement,
+  playKnight,
+  playMonopoly,
+  playRoadBuilding,
+  playYearOfPlenty,
+  rollDice,
+  stealFrom,
+  submitDiscard,
+  totalCards,
+  tradeWithBank,
+} from './engine.js';
+import { BoardRenderer, createResourceIconSvg } from './renderer.js';
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+let lang = 'pl';
+let fastMode = false;
+let state = createGame({ playerCount: 4, difficulty: 'medium', layout: 'balanced', targetVP: 10 });
+let buildMode = null; // null | 'road' | 'settlement' | 'city'
+let sessionId = 0;
+let aiRunning = false;
+let activeModalType = null;
+let hintTimer = null;
+
+function t() {
+  return I18N[lang];
+}
+
+function el(tag, className = '', text = '') {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== '') node.textContent = text;
+  return node;
+}
+
+const dom = {
+  backHome: document.getElementById('back-home-link'),
+  appTitle: document.getElementById('app-title'),
+  turnBadge: document.getElementById('turn-badge'),
+  btnRules: document.getElementById('btn-rules'),
+  btnSpeed: document.getElementById('btn-speed'),
+  btnSound: document.getElementById('btn-sound'),
+  btnLang: document.getElementById('btn-lang'),
+  btnNewGame: document.getElementById('btn-new-game'),
+  phaseBanner: document.getElementById('phase-banner'),
+  boardSvg: document.getElementById('board-svg'),
+  die1: document.getElementById('die-1'),
+  die2: document.getElementById('die-2'),
+  diceSum: document.getElementById('dice-sum'),
+  bankStrip: document.getElementById('bank-strip'),
+  hintToast: document.getElementById('hint-toast'),
+  standingsHeading: document.getElementById('standings-heading'),
+  playersList: document.getElementById('players-list'),
+  logHeading: document.getElementById('log-heading'),
+  gameLog: document.getElementById('game-log'),
+  handHeading: document.getElementById('hand-heading'),
+  handCards: document.getElementById('hand-cards'),
+  devHeading: document.getElementById('dev-heading'),
+  devCards: document.getElementById('dev-cards'),
+  buildHeading: document.getElementById('build-heading'),
+  btnRoll: document.getElementById('btn-roll'),
+  btnRoad: document.getElementById('btn-build-road'),
+  btnSettlement: document.getElementById('btn-build-settlement'),
+  btnCity: document.getElementById('btn-build-city'),
+  btnBuyDev: document.getElementById('btn-buy-dev'),
+  labelRoad: document.getElementById('label-road'),
+  labelSettlement: document.getElementById('label-settlement'),
+  labelCity: document.getElementById('label-city'),
+  labelDev: document.getElementById('label-dev'),
+  costRoad: document.getElementById('cost-road'),
+  costSettlement: document.getElementById('cost-settlement'),
+  costCity: document.getElementById('cost-city'),
+  costDev: document.getElementById('cost-dev'),
+  btnTrade: document.getElementById('btn-trade'),
+  btnCancelMode: document.getElementById('btn-cancel-mode'),
+  btnEndTurn: document.getElementById('btn-end-turn'),
+  modalBackdrop: document.getElementById('modal-backdrop'),
+  modalTitle: document.getElementById('modal-title'),
+  modalClose: document.getElementById('modal-close'),
+  modalBody: document.getElementById('modal-body'),
+  modalFooter: document.getElementById('modal-footer'),
+};
+
+const renderer = new BoardRenderer(dom.boardSvg, {
+  onVertexClick: handleVertexClick,
+  onEdgeClick: handleEdgeClick,
+  onHexClick: handleHexClick,
+});
+
+function showHint(message) {
+  dom.hintToast.textContent = message;
+  dom.hintToast.classList.remove('hidden');
+  if (hintTimer) clearTimeout(hintTimer);
+  hintTimer = setTimeout(() => {
+    dom.hintToast.classList.add('hidden');
+  }, 2400);
+}
+
+function formatResourceMap(map) {
+  const dict = t().resources;
+  const parts = [];
+  for (const r of RESOURCES) {
+    if (map[r] > 0) parts.push(`${map[r]}× ${dict[r]}`);
+  }
+  return parts.join(', ');
+}
+
+function formatLogEntry(entry) {
+  const dict = t();
+  const fn = dict.log[entry.key];
+  const p = entry.params || {};
+  if (!fn) return entry.key;
+
+  switch (entry.key) {
+    case 'gameStart': return fn(p.n);
+    case 'placeSettlement': return fn(p.name, p.round);
+    case 'placeRoad': return fn(p.name);
+    case 'roll': return fn(p.name, p.d1, p.d2, p.sum);
+    case 'production': return fn(p.name, formatResourceMap(p.gained || {}));
+    case 'bankShortage': return fn(dict.resources[p.resource] || p.resource);
+    case 'robberSeven': return fn();
+    case 'discard': return fn(p.name, p.n);
+    case 'moveRobber': return fn(p.name, dict.resources[p.terrain] || p.terrain, p.number);
+    case 'steal': return fn(p.thief, p.victim);
+    case 'stealYou': return fn(p.thief, p.victim, dict.resources[p.resource] || p.resource);
+    case 'buildRoad': return fn(p.name);
+    case 'buildSettlement': return fn(p.name);
+    case 'buildCity': return fn(p.name);
+    case 'buyDev': return fn(p.name);
+    case 'playKnight': return fn(p.name);
+    case 'playRoadBuilding': return fn(p.name);
+    case 'playYearOfPlenty': return fn(p.name, dict.resources[p.r1], dict.resources[p.r2]);
+    case 'playMonopoly': return fn(p.name, dict.resources[p.resource], p.count);
+    case 'bankTrade': return fn(p.name, p.giveAmt, dict.resources[p.giveRes], dict.resources[p.recRes]);
+    case 'playerTrade': return fn(p.from, p.to, formatResourceMap(p.give), formatResourceMap(p.receive));
+    case 'longestRoad': return fn(p.name, p.len);
+    case 'largestArmy': return fn(p.name, p.n);
+    case 'endTurn': return fn(p.name);
+    case 'victory': return fn(p.name, p.vp);
+    case 'tradeRejected': return fn(p.name);
+    default: return entry.key;
+  }
+}
+
+function renderCostRow(container, cost) {
+  container.innerHTML = '';
+  for (const [res, amt] of Object.entries(cost)) {
+    const pip = el('span', 'cost-pip');
+    pip.textContent = String(amt);
+    pip.appendChild(createResourceIconSvg(res, 12));
+    container.appendChild(pip);
+  }
+}
+
+function getInteractiveTargets() {
+  if (state.phase === 'GAME_OVER') return {};
+  const current = state.players[state.currentPlayerId];
+  if (!current.isHuman) return {};
+
+  if (state.phase === 'SETUP_SETTLEMENT') {
+    return { vertexIds: getLegalSettlementVertices(state, current.id), vertexMode: 'settlement' };
+  }
+  if (state.phase === 'SETUP_ROAD' || state.phase === 'ROAD_BUILDING') {
+    return { edgeIds: getLegalRoadEdges(state, current.id) };
+  }
+  if (state.phase === 'MOVE_ROBBER') {
+    return { hexIds: state.board.hexes.filter((h) => h.id !== state.robberHex).map((h) => h.id) };
+  }
+  if (state.phase === 'MAIN' && buildMode === 'road') {
+    return { edgeIds: getLegalRoadEdges(state, current.id) };
+  }
+  if (state.phase === 'MAIN' && buildMode === 'settlement') {
+    return { vertexIds: getLegalSettlementVertices(state, current.id), vertexMode: 'settlement' };
+  }
+  if (state.phase === 'MAIN' && buildMode === 'city') {
+    return { vertexIds: getLegalCityVertices(state, current.id), vertexMode: 'city' };
+  }
+  return {};
+}
+
+function getPhaseBannerText() {
+  const dict = t();
+  const current = state.players[state.currentPlayerId];
+  if (state.phase === 'GAME_OVER') {
+    const winner = state.players[state.winnerId];
+    return dict.phases.gameOver(winner?.name || '');
+  }
+  if (current.isHuman && state.phase === 'MAIN' && buildMode) {
+    return dict.modes[buildMode];
+  }
+  switch (state.phase) {
+    case 'SETUP_SETTLEMENT': return dict.phases.setupSettlement(current.name);
+    case 'SETUP_ROAD': return dict.phases.setupRoad(current.name);
+    case 'ROLL': return dict.phases.roll(current.name);
+    case 'DISCARD': {
+      const human = state.players[0];
+      if (state.pendingDiscards[human.id]) {
+        return dict.phases.discardYou(state.pendingDiscards[human.id]);
+      }
+      const nextId = Number(Object.keys(state.pendingDiscards)[0]);
+      return dict.phases.discardWait(state.players[nextId]?.name || '');
+    }
+    case 'MOVE_ROBBER': return dict.phases.moveRobber(current.name);
+    case 'STEAL': return dict.phases.steal(current.name);
+    case 'ROAD_BUILDING': return dict.phases.roadBuilding(current.name, state.freeRoadsRemaining);
+    case 'MAIN': return dict.phases.main(current.name);
+    default: return dict.appTitle;
+  }
+}
+
+function renderStaticLabels() {
+  const dict = t();
+  document.documentElement.lang = lang;
+  dom.appTitle.textContent = dict.appTitle;
+  dom.backHome.textContent = dict.backHome;
+  dom.btnRules.textContent = dict.rules;
+  dom.btnSpeed.textContent = fastMode ? dict.speedFast : dict.speedNormal;
+  dom.btnSound.textContent = sound.enabled ? dict.soundOn : dict.soundOff;
+  dom.btnSound.setAttribute('aria-pressed', String(sound.enabled));
+  dom.btnLang.textContent = dict.langSwitch;
+  dom.btnNewGame.textContent = dict.newGame;
+  dom.standingsHeading.textContent = dict.standings;
+  dom.logHeading.textContent = dict.logTitle;
+  dom.handHeading.textContent = dict.handTitle;
+  dom.devHeading.textContent = dict.devCardsTitle;
+  dom.buildHeading.textContent = dict.buildTitle;
+  dom.btnRoll.textContent = dict.rollDice;
+  dom.labelRoad.textContent = dict.road;
+  dom.labelSettlement.textContent = dict.settlement;
+  dom.labelCity.textContent = dict.city;
+  dom.labelDev.textContent = dict.buyDev;
+  dom.btnTrade.textContent = dict.trade;
+  dom.btnCancelMode.textContent = dict.cancel;
+  dom.btnEndTurn.textContent = dict.endTurn;
+  renderCostRow(dom.costRoad, BUILDING_COSTS.road);
+  renderCostRow(dom.costSettlement, BUILDING_COSTS.settlement);
+  renderCostRow(dom.costCity, BUILDING_COSTS.city);
+  renderCostRow(dom.costDev, BUILDING_COSTS.devCard);
+}
+
+function renderUI() {
+  const dict = t();
+  const human = state.players[0];
+  const current = state.players[state.currentPlayerId];
+  const isHumanTurn = current.isHuman && state.phase !== 'GAME_OVER';
+
+  renderStaticLabels();
+  dom.turnBadge.textContent = `${dict.turn} ${state.turnNumber}`;
+  dom.phaseBanner.textContent = getPhaseBannerText();
+
+  // Dice HUD
+  if (state.dice) {
+    dom.die1.textContent = String(state.dice[0]);
+    dom.die2.textContent = String(state.dice[1]);
+    dom.diceSum.textContent = String(state.dice[0] + state.dice[1]);
+  } else {
+    dom.die1.textContent = '–';
+    dom.die2.textContent = '–';
+    dom.diceSum.textContent = '';
+  }
+
+  // Bank strip
+  dom.bankStrip.innerHTML = '';
+  for (const r of RESOURCES) {
+    const item = el('span', 'bank-item');
+    item.title = dict.resources[r];
+    item.appendChild(createResourceIconSvg(r, 14));
+    item.appendChild(document.createTextNode(String(state.bank[r])));
+    dom.bankStrip.appendChild(item);
+  }
+
+  // Players list
+  dom.playersList.innerHTML = '';
+  for (const p of state.players) {
+    const card = el('div', `player-card${p.id === state.currentPlayerId && state.phase !== 'GAME_OVER' ? ' active' : ''}`);
+    const top = el('div', 'player-card-top');
+    const idWrap = el('div', 'player-id-wrap');
+    idWrap.appendChild(el('span', `player-swatch swatch-${p.color.id}`));
+    const nameText = p.isHuman ? `${p.name} (${dict.you})` : p.name;
+    idWrap.appendChild(el('span', 'player-name', nameText));
+    top.appendChild(idWrap);
+
+    const vp = p.isHuman ? getTotalVP(state, p.id) : getPublicVP(state, p.id);
+    const vpLabel = p.isHuman && getTotalVP(state, p.id) !== getPublicVP(state, p.id)
+      ? `${vp} ${dict.vpShort}`
+      : `${vp} ${dict.vpShort}`;
+    top.appendChild(el('span', 'player-vp', vpLabel));
+    card.appendChild(top);
+
+    const stats = el('div', 'player-stats');
+    stats.appendChild(el('span', '', `${dict.cards}: ${totalCards(p.resources)}`));
+    stats.appendChild(el('span', '', `${dict.roads}: ${p.longestRoadLength}`));
+    stats.appendChild(el('span', '', `${dict.knights}: ${p.knightsPlayed}`));
+    card.appendChild(stats);
+
+    const badges = el('div', 'player-badges');
+    if (state.longestRoadHolder === p.id) badges.appendChild(el('span', 'badge', `${dict.longestRoad} (+2)`));
+    if (state.largestArmyHolder === p.id) badges.appendChild(el('span', 'badge badge-army', `${dict.largestArmy} (+2)`));
+    if (badges.childNodes.length > 0) card.appendChild(badges);
+
+    dom.playersList.appendChild(card);
+  }
+
+  // Log
+  dom.gameLog.innerHTML = '';
+  for (const entry of state.log.slice(-30)) {
+    dom.gameLog.appendChild(el('li', '', formatLogEntry(entry)));
+  }
+  dom.gameLog.scrollTop = dom.gameLog.scrollHeight;
+
+  // Hand cards
+  dom.handCards.innerHTML = '';
+  for (const r of RESOURCES) {
+    const count = human.resources[r];
+    const card = el('div', `res-card${count === 0 ? ' zero' : ''}`);
+    card.appendChild(createResourceIconSvg(r, 20));
+    card.appendChild(el('span', 'res-card-count', String(count)));
+    card.appendChild(el('span', 'res-card-name', dict.resources[r]));
+    dom.handCards.appendChild(card);
+  }
+
+  // Dev cards
+  dom.devCards.innerHTML = '';
+  const unplayed = human.devCards.filter((c) => !c.played);
+  if (unplayed.length === 0) {
+    dom.devCards.appendChild(el('span', 'dev-empty', dict.noDevCards));
+  } else {
+    const counts = {};
+    for (const c of unplayed) counts[c.type] = (counts[c.type] || 0) + 1;
+    for (const [type, cnt] of Object.entries(counts)) {
+      const btn = el('button', `dev-chip${type === 'vp' ? ' vp-chip' : ''}`, `${dict.devCards[type].name}${cnt > 1 ? ` ×${cnt}` : ''}`);
+      btn.type = 'button';
+      btn.title = dict.devCards[type].desc;
+      if (type === 'vp') {
+        btn.disabled = true;
+      } else {
+        const check = canPlayDevCard(state, human.id, type);
+        btn.disabled = !check.ok || !isHumanTurn;
+        btn.addEventListener('click', () => handlePlayDevCard(type));
+      }
+      dom.devCards.appendChild(btn);
+    }
+  }
+
+  // Action buttons
+  const canRoll = isHumanTurn && state.phase === 'ROLL';
+  const canMain = isHumanTurn && state.phase === 'MAIN';
+  dom.btnRoll.disabled = !canRoll;
+  dom.btnRoll.classList.toggle('hidden', !canRoll);
+
+  dom.btnRoad.disabled = !canMain || !canAfford(human.resources, BUILDING_COSTS.road) || getLegalRoadEdges(state, human.id).length === 0;
+  dom.btnSettlement.disabled = !canMain || !canAfford(human.resources, BUILDING_COSTS.settlement) || getLegalSettlementVertices(state, human.id).length === 0;
+  dom.btnCity.disabled = !canMain || !canAfford(human.resources, BUILDING_COSTS.city) || getLegalCityVertices(state, human.id).length === 0;
+  dom.btnBuyDev.disabled = !canMain || !canAfford(human.resources, BUILDING_COSTS.devCard) || state.devDeck.length === 0;
+  dom.btnTrade.disabled = !canMain;
+  dom.btnEndTurn.disabled = !canMain;
+
+  dom.btnRoad.classList.toggle('active-mode', buildMode === 'road');
+  dom.btnSettlement.classList.toggle('active-mode', buildMode === 'settlement');
+  dom.btnCity.classList.toggle('active-mode', buildMode === 'city');
+  dom.btnCancelMode.classList.toggle('hidden', !buildMode);
+
+  // Render SVG board
+  renderer.render(state, getInteractiveTargets());
+}
+
+function animateDice() {
+  dom.die1.classList.remove('rolling');
+  dom.die2.classList.remove('rolling');
+  void dom.die1.offsetWidth;
+  dom.die1.classList.add('rolling');
+  dom.die2.classList.add('rolling');
+}
+
+function handleRollEvents(events) {
+  for (const ev of events) {
+    if (ev.type === 'hexPulse') renderer.triggerHexPulse(ev.hexIds);
+  }
+  const hasProd = events.some((ev) => ev.type === 'production');
+  if (hasProd) {
+    renderer.spawnResourcePopups(events);
+    sound.playGain();
+  }
+}
+
+// Human interaction handlers
+function handleVertexClick(vertexId) {
+  const human = state.players[0];
+  if (!state.players[state.currentPlayerId].isHuman) return;
+
+  if (state.phase === 'SETUP_SETTLEMENT') {
+    const res = placeSetupSettlement(state, vertexId);
+    if (res.ok) {
+      sound.playPlace();
+      renderUI();
+      handleRollEvents(res.events);
+    }
+    return;
+  }
+
+  if (state.phase === 'MAIN' && buildMode === 'settlement') {
+    const res = buildSettlement(state, vertexId);
+    if (res.ok) {
+      buildMode = null;
+      sound.playPlace();
+      afterStateChange();
+    }
+    return;
+  }
+
+  if (state.phase === 'MAIN' && buildMode === 'city') {
+    const res = buildCity(state, vertexId);
+    if (res.ok) {
+      buildMode = null;
+      sound.playPlace();
+      afterStateChange();
+    }
+  }
+}
+
+function handleEdgeClick(edgeId) {
+  if (!state.players[state.currentPlayerId].isHuman) return;
+
+  if (state.phase === 'SETUP_ROAD') {
+    const res = placeSetupRoad(state, edgeId);
+    if (res.ok) {
+      sound.playPlace();
+      afterStateChange();
+    }
+    return;
+  }
+
+  if (state.phase === 'ROAD_BUILDING' || (state.phase === 'MAIN' && buildMode === 'road')) {
+    const res = buildRoad(state, edgeId);
+    if (res.ok) {
+      if (state.phase === 'MAIN') buildMode = null;
+      sound.playPlace();
+      afterStateChange();
+    }
+  }
+}
+
+function handleHexClick(hexId) {
+  if (!state.players[state.currentPlayerId].isHuman) return;
+  if (state.phase !== 'MOVE_ROBBER') return;
+
+  const res = moveRobber(state, hexId);
+  if (res.ok) {
+    sound.playRobber();
+    afterStateChange();
+  }
+}
+
+function handlePlayDevCard(type) {
+  if (!state.players[state.currentPlayerId].isHuman) return;
+  buildMode = null;
+
+  if (type === 'knight') {
+    const res = playKnight(state);
+    if (res.ok) {
+      sound.playRobber();
+      afterStateChange();
+    } else {
+      showHint(t().hints[res.error] || res.error);
+    }
+    return;
+  }
+  if (type === 'road_building') {
+    const res = playRoadBuilding(state);
+    if (res.ok) {
+      sound.playPlace();
+      afterStateChange();
+    } else {
+      showHint(t().hints[res.error] || res.error);
+    }
+    return;
+  }
+  if (type === 'year_of_plenty') {
+    openYearOfPlentyModal();
+    return;
+  }
+  if (type === 'monopoly') {
+    openMonopolyModal();
+  }
+}
+
+function afterStateChange() {
+  renderUI();
+
+  if (state.phase === 'GAME_OVER') {
+    sound.playVictory();
+    openGameOverModal();
+    return;
+  }
+
+  const humanId = state.players[0].id;
+  if (state.phase === 'DISCARD' && state.pendingDiscards[humanId]) {
+    openDiscardModal();
+    return;
+  }
+
+  if (state.phase === 'STEAL' && state.players[state.currentPlayerId].isHuman) {
+    openStealModal();
+    return;
+  }
+
+  pumpAiIfNeeded();
+}
+
+// Modals helper
+function openModal({ type, title, dismissable = true, bodyNodes = [], footerNodes = [] }) {
+  activeModalType = type;
+  dom.modalTitle.textContent = title;
+  dom.modalClose.classList.toggle('hidden', !dismissable);
+  dom.modalBody.innerHTML = '';
+  dom.modalFooter.innerHTML = '';
+  for (const n of bodyNodes) dom.modalBody.appendChild(n);
+  for (const n of footerNodes) dom.modalFooter.appendChild(n);
+  dom.modalBackdrop.classList.remove('hidden');
+}
+
+function closeModal(force = false) {
+  if (!force && dom.modalClose.classList.contains('hidden')) return;
+  activeModalType = null;
+  dom.modalBackdrop.classList.add('hidden');
+}
+
+function openSetupModal() {
+  const dict = t().setup;
+  const grid = el('div', 'form-grid');
+
+  const nameField = el('div', 'field full');
+  nameField.appendChild(el('label', '', dict.nameLabel));
+  const nameInput = el('input');
+  nameInput.type = 'text';
+  nameInput.id = 'setup-name';
+  nameInput.maxLength = 18;
+  nameInput.value = state.players[0]?.name || 'Ty';
+  nameField.appendChild(nameInput);
+  grid.appendChild(nameField);
+
+  const playersField = el('div', 'field');
+  playersField.appendChild(el('label', '', dict.playersLabel));
+  const playersSelect = el('select');
+  playersSelect.id = 'setup-players';
+  playersSelect.append(
+    new Option(dict.players4, '4', true, true),
+    new Option(dict.players3, '3')
+  );
+  playersField.appendChild(playersSelect);
+  grid.appendChild(playersField);
+
+  const diffField = el('div', 'field');
+  diffField.appendChild(el('label', '', dict.difficultyLabel));
+  const diffSelect = el('select');
+  diffSelect.id = 'setup-difficulty';
+  diffSelect.append(
+    new Option(dict.easy, 'easy'),
+    new Option(dict.medium, 'medium', true, true),
+    new Option(dict.hard, 'hard')
+  );
+  diffField.appendChild(diffSelect);
+  grid.appendChild(diffField);
+
+  const layoutField = el('div', 'field');
+  layoutField.appendChild(el('label', '', dict.layoutLabel));
+  const layoutSelect = el('select');
+  layoutSelect.id = 'setup-layout';
+  layoutSelect.append(
+    new Option(dict.balanced, 'balanced', true, true),
+    new Option(dict.classic, 'classic')
+  );
+  layoutField.appendChild(layoutSelect);
+  grid.appendChild(layoutField);
+
+  const targetField = el('div', 'field');
+  targetField.appendChild(el('label', '', dict.targetLabel));
+  const targetSelect = el('select');
+  targetSelect.id = 'setup-target';
+  targetSelect.append(
+    new Option(dict.vpOption(10), '10', true, true),
+    new Option(dict.vpOption(12), '12'),
+    new Option(dict.vpOption(8), '8')
+  );
+  targetField.appendChild(targetSelect);
+  grid.appendChild(targetField);
+
+  const intro = el('p', '', dict.subtitle);
+  const startBtn = el('button', 'btn btn-primary', dict.startBtn);
+  startBtn.type = 'button';
+  startBtn.id = 'btn-start-game';
+  startBtn.addEventListener('click', () => {
+    sessionId += 1;
+    aiRunning = false;
+    buildMode = null;
+    state = createGame({
+      playerCount: Number(playersSelect.value),
+      difficulty: diffSelect.value,
+      layout: layoutSelect.value,
+      targetVP: Number(targetSelect.value),
+      humanName: nameInput.value.trim() || (lang === 'pl' ? 'Ty' : 'You'),
+    });
+    closeModal(true);
+    renderUI();
+  });
+
+  openModal({
+    type: 'setup',
+    title: dict.title,
+    dismissable: false,
+    bodyNodes: [intro, grid],
+    footerNodes: [startBtn],
+  });
+}
+
+function openTradeModal() {
+  const dict = t().tradeModal;
+  const resDict = t().resources;
+  const human = state.players[0];
+  let tab = 'bank';
+  let giveRes = RESOURCES.find((r) => human.resources[r] >= getTradeRatio(state, human.id, r)) || 'wood';
+  let recRes = RESOURCES.find((r) => r !== giveRes) || 'brick';
+  let partnerId = state.players.find((p) => !p.isHuman)?.id ?? 1;
+  const offerGive = { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0 };
+  const offerRec = { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0 };
+  let statusText = '';
+  let statusClass = '';
+
+  const renderContent = () => {
+    const body = [];
+    const tabs = el('div', 'tabs');
+    const tabBank = el('button', `tab-btn${tab === 'bank' ? ' active' : ''}`, dict.tabBank);
+    tabBank.type = 'button';
+    tabBank.addEventListener('click', () => { tab = 'bank'; statusText = ''; renderContent(); });
+    const tabPlayers = el('button', `tab-btn${tab === 'players' ? ' active' : ''}`, dict.tabPlayers);
+    tabPlayers.type = 'button';
+    tabPlayers.addEventListener('click', () => { tab = 'players'; statusText = ''; renderContent(); });
+    tabs.append(tabBank, tabPlayers);
+    body.push(tabs);
+
+    const footer = [];
+
+    if (tab === 'bank') {
+      body.push(el('label', '', dict.youGive));
+      const giveGrid = el('div', 'picker-grid');
+      for (const r of RESOURCES) {
+        const ratio = getTradeRatio(state, human.id, r);
+        const btn = el('button', `res-pick-btn${giveRes === r ? ' selected' : ''}`);
+        btn.type = 'button';
+        btn.disabled = human.resources[r] < ratio;
+        btn.appendChild(createResourceIconSvg(r, 20));
+        btn.appendChild(el('span', '', resDict[r]));
+        btn.appendChild(el('span', '', `${ratio}:1`));
+        btn.addEventListener('click', () => {
+          giveRes = r;
+          if (recRes === giveRes) recRes = RESOURCES.find((x) => x !== giveRes);
+          renderContent();
+        });
+        giveGrid.appendChild(btn);
+      }
+      body.push(giveGrid);
+
+      body.push(el('label', '', dict.youReceive));
+      const recGrid = el('div', 'picker-grid');
+      for (const r of RESOURCES) {
+        const btn = el('button', `res-pick-btn${recRes === r ? ' selected' : ''}`);
+        btn.type = 'button';
+        btn.disabled = r === giveRes || state.bank[r] <= 0;
+        btn.appendChild(createResourceIconSvg(r, 20));
+        btn.appendChild(el('span', '', resDict[r]));
+        btn.appendChild(el('span', '', `(${state.bank[r]})`));
+        btn.addEventListener('click', () => { recRes = r; renderContent(); });
+        recGrid.appendChild(btn);
+      }
+      body.push(recGrid);
+
+      const ratio = getTradeRatio(state, human.id, giveRes);
+      const canExec = human.resources[giveRes] >= ratio && state.bank[recRes] > 0 && giveRes !== recRes;
+      const execBtn = el('button', 'btn btn-primary', dict.executeBank);
+      execBtn.type = 'button';
+      execBtn.disabled = !canExec;
+      execBtn.addEventListener('click', () => {
+        const res = tradeWithBank(state, giveRes, recRes);
+        if (res.ok) {
+          sound.playTrade();
+          renderUI();
+          renderContent();
+        }
+      });
+      footer.push(execBtn);
+    } else {
+      const partnerWrap = el('div', 'field');
+      partnerWrap.appendChild(el('label', '', dict.selectPartner));
+      const sel = el('select');
+      for (const p of state.players) {
+        if (p.isHuman) continue;
+        sel.appendChild(new Option(`${p.name} (${totalCards(p.resources)} ${t().cards.toLowerCase()})`, String(p.id), p.id === partnerId, p.id === partnerId));
+      }
+      sel.addEventListener('change', () => { partnerId = Number(sel.value); });
+      partnerWrap.appendChild(sel);
+      body.push(partnerWrap);
+
+      body.push(el('label', '', dict.youGive));
+      for (const r of RESOURCES) {
+        const row = el('div', 'counter-row');
+        const left = el('div', 'counter-left');
+        left.appendChild(createResourceIconSvg(r, 16));
+        left.appendChild(el('span', '', `${resDict[r]} (${human.resources[r]})`));
+        const ctrl = el('div', 'counter-ctrl');
+        const minus = el('button', 'btn btn-ghost', '−');
+        minus.type = 'button';
+        minus.disabled = offerGive[r] <= 0;
+        minus.addEventListener('click', () => { offerGive[r] -= 1; renderContent(); });
+        const plus = el('button', 'btn btn-ghost', '+');
+        plus.type = 'button';
+        plus.disabled = offerGive[r] >= human.resources[r];
+        plus.addEventListener('click', () => { offerGive[r] += 1; renderContent(); });
+        ctrl.append(minus, el('span', 'counter-val', String(offerGive[r])), plus);
+        row.append(left, ctrl);
+        body.push(row);
+      }
+
+      body.push(el('label', '', dict.youReceive));
+      for (const r of RESOURCES) {
+        const row = el('div', 'counter-row');
+        const left = el('div', 'counter-left');
+        left.appendChild(createResourceIconSvg(r, 16));
+        left.appendChild(el('span', '', resDict[r]));
+        const ctrl = el('div', 'counter-ctrl');
+        const minus = el('button', 'btn btn-ghost', '−');
+        minus.type = 'button';
+        minus.disabled = offerRec[r] <= 0;
+        minus.addEventListener('click', () => { offerRec[r] -= 1; renderContent(); });
+        const plus = el('button', 'btn btn-ghost', '+');
+        plus.type = 'button';
+        plus.disabled = offerRec[r] >= 6;
+        plus.addEventListener('click', () => { offerRec[r] += 1; renderContent(); });
+        ctrl.append(minus, el('span', 'counter-val', String(offerRec[r])), plus);
+        row.append(left, ctrl);
+        body.push(row);
+      }
+
+      const proposeBtn = el('button', 'btn btn-primary', dict.proposeTrade);
+      proposeBtn.type = 'button';
+      proposeBtn.addEventListener('click', () => {
+        if (totalCards(offerGive) === 0 || totalCards(offerRec) === 0) {
+          statusText = dict.noResources;
+          statusClass = 'err';
+          renderContent();
+          return;
+        }
+        const partner = state.players[partnerId];
+        const decision = evaluateTradeOffer(state, partnerId, human.id, offerGive, offerRec);
+        if (decision.accept) {
+          const res = executePlayerTrade(state, human.id, partnerId, offerGive, offerRec);
+          if (res.ok) {
+            sound.playTrade();
+            statusText = dict.accepted(partner.name);
+            statusClass = 'ok';
+            for (const r of RESOURCES) { offerGive[r] = 0; offerRec[r] = 0; }
+            renderUI();
+            renderContent();
+            return;
+          }
+        }
+        statusText = dict.rejected(partner.name, dict.reasons[decision.reasonKey] || decision.reasonKey);
+        statusClass = 'err';
+        renderContent();
+      });
+      footer.push(proposeBtn);
+    }
+
+    if (statusText) {
+      body.push(el('div', `status-msg ${statusClass}`, statusText));
+    }
+
+    const closeBtn = el('button', 'btn btn-ghost', t().close);
+    closeBtn.type = 'button';
+    closeBtn.addEventListener('click', () => closeModal(true));
+    footer.push(closeBtn);
+
+    openModal({
+      type: 'trade',
+      title: dict.title,
+      dismissable: true,
+      bodyNodes: body,
+      footerNodes: footer,
+    });
+  };
+
+  renderContent();
+}
+
+function openDiscardModal() {
+  const dict = t().discardModal;
+  const resDict = t().resources;
+  const human = state.players[0];
+  const required = state.pendingDiscards[human.id] || 0;
+  const chosen = { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0 };
+
+  const renderContent = () => {
+    const picked = totalCards(chosen);
+    const body = [el('p', '', dict.desc(required, picked))];
+
+    for (const r of RESOURCES) {
+      if (human.resources[r] <= 0) continue;
+      const row = el('div', 'counter-row');
+      const left = el('div', 'counter-left');
+      left.appendChild(createResourceIconSvg(r, 18));
+      left.appendChild(el('span', '', `${resDict[r]} (${human.resources[r]})`));
+      const ctrl = el('div', 'counter-ctrl');
+      const minus = el('button', 'btn btn-ghost', '−');
+      minus.type = 'button';
+      minus.disabled = chosen[r] <= 0;
+      minus.addEventListener('click', () => { chosen[r] -= 1; renderContent(); });
+      const plus = el('button', 'btn btn-ghost', '+');
+      plus.type = 'button';
+      plus.disabled = chosen[r] >= human.resources[r] || picked >= required;
+      plus.addEventListener('click', () => { chosen[r] += 1; renderContent(); });
+      ctrl.append(minus, el('span', 'counter-val', String(chosen[r])), plus);
+      row.append(left, ctrl);
+      body.push(row);
+    }
+
+    const confirmBtn = el('button', 'btn btn-primary', dict.btn);
+    confirmBtn.type = 'button';
+    confirmBtn.disabled = picked !== required;
+    confirmBtn.addEventListener('click', () => {
+      const res = submitDiscard(state, human.id, chosen);
+      if (res.ok) {
+        closeModal(true);
+        afterStateChange();
+      }
+    });
+
+    openModal({
+      type: 'discard',
+      title: dict.title,
+      dismissable: false,
+      bodyNodes: body,
+      footerNodes: [confirmBtn],
+    });
+  };
+
+  renderContent();
+}
+
+function openStealModal() {
+  const dict = t().stealModal;
+  const list = el('div', 'steal-list');
+  for (const vId of state.stealCandidates) {
+    const p = state.players[vId];
+    const btn = el('button', 'steal-btn');
+    btn.type = 'button';
+    const left = el('div', 'player-id-wrap');
+    left.appendChild(el('span', `player-swatch swatch-${p.color.id}`));
+    left.appendChild(el('span', '', p.name));
+    btn.append(left, el('span', '', dict.cardsCount(totalCards(p.resources))));
+    btn.addEventListener('click', () => {
+      const res = stealFrom(state, vId);
+      if (res.ok) {
+        sound.playGain();
+        closeModal(true);
+        afterStateChange();
+      }
+    });
+    list.appendChild(btn);
+  }
+  openModal({
+    type: 'steal',
+    title: dict.title,
+    dismissable: false,
+    bodyNodes: [el('p', '', dict.desc), list],
+    footerNodes: [],
+  });
+}
+
+function openYearOfPlentyModal() {
+  const dict = t().yopModal;
+  const resDict = t().resources;
+  let r1 = RESOURCES.find((r) => state.bank[r] > 0) || 'ore';
+  let r2 = RESOURCES.find((r) => state.bank[r] > 0) || 'wheat';
+
+  const renderContent = () => {
+    const body = [el('p', '', dict.desc), el('label', '', dict.first)];
+    const g1 = el('div', 'picker-grid');
+    for (const r of RESOURCES) {
+      const btn = el('button', `res-pick-btn${r1 === r ? ' selected' : ''}`);
+      btn.type = 'button';
+      btn.disabled = state.bank[r] <= 0;
+      btn.appendChild(createResourceIconSvg(r, 20));
+      btn.appendChild(el('span', '', resDict[r]));
+      btn.addEventListener('click', () => { r1 = r; renderContent(); });
+      g1.appendChild(btn);
+    }
+    body.push(g1, el('label', '', dict.second));
+
+    const g2 = el('div', 'picker-grid');
+    for (const r of RESOURCES) {
+      const needed = r === r1 ? 2 : 1;
+      const btn = el('button', `res-pick-btn${r2 === r ? ' selected' : ''}`);
+      btn.type = 'button';
+      btn.disabled = state.bank[r] < needed;
+      btn.appendChild(createResourceIconSvg(r, 20));
+      btn.appendChild(el('span', '', resDict[r]));
+      btn.addEventListener('click', () => { r2 = r; renderContent(); });
+      g2.appendChild(btn);
+    }
+    body.push(g2);
+
+    const confirmBtn = el('button', 'btn btn-primary', t().confirm);
+    confirmBtn.type = 'button';
+    confirmBtn.addEventListener('click', () => {
+      const res = playYearOfPlenty(state, r1, r2);
+      if (res.ok) {
+        sound.playGain();
+        closeModal(true);
+        afterStateChange();
+      }
+    });
+    const cancelBtn = el('button', 'btn btn-ghost', t().cancel);
+    cancelBtn.type = 'button';
+    cancelBtn.addEventListener('click', () => closeModal(true));
+
+    openModal({
+      type: 'yop',
+      title: dict.title,
+      dismissable: true,
+      bodyNodes: body,
+      footerNodes: [confirmBtn, cancelBtn],
+    });
+  };
+
+  renderContent();
+}
+
+function openMonopolyModal() {
+  const dict = t().monopolyModal;
+  const resDict = t().resources;
+  let picked = 'ore';
+
+  const renderContent = () => {
+    const grid = el('div', 'picker-grid');
+    for (const r of RESOURCES) {
+      const btn = el('button', `res-pick-btn${picked === r ? ' selected' : ''}`);
+      btn.type = 'button';
+      btn.appendChild(createResourceIconSvg(r, 22));
+      btn.appendChild(el('span', '', resDict[r]));
+      btn.addEventListener('click', () => { picked = r; renderContent(); });
+      grid.appendChild(btn);
+    }
+
+    const confirmBtn = el('button', 'btn btn-primary', t().confirm);
+    confirmBtn.type = 'button';
+    confirmBtn.addEventListener('click', () => {
+      const res = playMonopoly(state, picked);
+      if (res.ok) {
+        sound.playGain();
+        closeModal(true);
+        afterStateChange();
+      }
+    });
+    const cancelBtn = el('button', 'btn btn-ghost', t().cancel);
+    cancelBtn.type = 'button';
+    cancelBtn.addEventListener('click', () => closeModal(true));
+
+    openModal({
+      type: 'monopoly',
+      title: dict.title,
+      dismissable: true,
+      bodyNodes: [el('p', '', dict.desc), grid],
+      footerNodes: [confirmBtn, cancelBtn],
+    });
+  };
+
+  renderContent();
+}
+
+function openRulesModal() {
+  const dict = t().rulesModal;
+  const costsGrid = el('div', 'rules-costs');
+  for (const [key, label] of [
+    ['road', t().road],
+    ['settlement', t().settlement],
+    ['city', t().city],
+    ['devCard', t().buyDev],
+  ]) {
+    const card = el('div', 'rule-cost-card');
+    card.appendChild(el('span', '', label));
+    const costSpan = el('span', 'cost-row');
+    renderCostRow(costSpan, BUILDING_COSTS[key]);
+    card.appendChild(costSpan);
+    costsGrid.appendChild(card);
+  }
+
+  const vpUl = el('ul', 'rules-list');
+  for (const line of dict.vpList) vpUl.appendChild(el('li', '', line));
+  const tipsUl = el('ul', 'rules-list');
+  for (const line of dict.tipsList) tipsUl.appendChild(el('li', '', line));
+
+  const closeBtn = el('button', 'btn btn-primary', t().close);
+  closeBtn.type = 'button';
+  closeBtn.addEventListener('click', () => closeModal(true));
+
+  openModal({
+    type: 'rules',
+    title: dict.title,
+    dismissable: true,
+    bodyNodes: [
+      el('h3', '', dict.costsHeading),
+      costsGrid,
+      el('h3', '', dict.vpHeading),
+      vpUl,
+      el('h3', '', dict.tipsHeading),
+      tipsUl,
+    ],
+    footerNodes: [closeBtn],
+  });
+}
+
+function buildDiceChartSvg() {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 330 110');
+  svg.setAttribute('class', 'dice-chart-svg');
+
+  let maxCount = 1;
+  for (let s = 2; s <= 12; s += 1) {
+    if ((state.diceStats[s] || 0) > maxCount) maxCount = state.diceStats[s];
+  }
+
+  for (let s = 2; s <= 12; s += 1) {
+    const count = state.diceStats[s] || 0;
+    const x = 14 + (s - 2) * 28;
+    const h = Math.round((count / maxCount) * 66);
+    const y = 84 - h;
+
+    const rect = document.createElementNS(SVG_NS, 'rect');
+    rect.setAttribute('x', String(x));
+    rect.setAttribute('y', String(y));
+    rect.setAttribute('width', '20');
+    rect.setAttribute('height', String(Math.max(2, h)));
+    rect.setAttribute('rx', '3');
+    rect.setAttribute('fill', s === 7 ? '#b83227' : s === 6 || s === 8 ? '#c98f1a' : '#226282');
+    svg.appendChild(rect);
+
+    const lbl = document.createElementNS(SVG_NS, 'text');
+    lbl.setAttribute('x', String(x + 10));
+    lbl.setAttribute('y', '100');
+    lbl.setAttribute('text-anchor', 'middle');
+    lbl.setAttribute('font-size', '11');
+    lbl.setAttribute('font-weight', '700');
+    lbl.setAttribute('fill', '#492f1a');
+    lbl.textContent = String(s);
+    svg.appendChild(lbl);
+
+    if (count > 0) {
+      const cnt = document.createElementNS(SVG_NS, 'text');
+      cnt.setAttribute('x', String(x + 10));
+      cnt.setAttribute('y', String(y - 4));
+      cnt.setAttribute('text-anchor', 'middle');
+      cnt.setAttribute('font-size', '9');
+      cnt.setAttribute('font-weight', '700');
+      cnt.setAttribute('fill', '#2b2118');
+      cnt.textContent = String(count);
+      svg.appendChild(cnt);
+    }
+  }
+  return svg;
+}
+
+function openGameOverModal() {
+  const dict = t().gameOverModal;
+  const winner = state.players[state.winnerId];
+  const msg = winner?.isHuman ? dict.youWon : dict.aiWon;
+
+  const table = el('table', 'summary-table');
+  const thead = el('thead');
+  const hr = el('tr');
+  for (const h of [dict.playerCol, dict.settlementsCol, dict.citiesCol, dict.bonusCol, dict.vpCardsCol, dict.totalCol]) {
+    hr.appendChild(el('th', '', h));
+  }
+  thead.appendChild(hr);
+  table.appendChild(thead);
+
+  const tbody = el('tbody');
+  for (const p of state.players) {
+    const bd = getVPBreakdown(state, p.id);
+    const tr = el('tr');
+    tr.append(
+      el('td', '', p.name),
+      el('td', '', String(bd.settlements)),
+      el('td', '', String(bd.cities)),
+      el('td', '', String(bd.bonuses)),
+      el('td', '', String(bd.vpCards)),
+      el('td', '', String(bd.total))
+    );
+    tbody.appendChild(tr);
+  }
+  table.appendChild(tbody);
+
+  const againBtn = el('button', 'btn btn-primary', dict.playAgain);
+  againBtn.type = 'button';
+  againBtn.addEventListener('click', () => {
+    closeModal(true);
+    openSetupModal();
+  });
+
+  openModal({
+    type: 'gameover',
+    title: dict.title(winner?.name || ''),
+    dismissable: true,
+    bodyNodes: [
+      el('p', '', `${msg} (${dict.turnsPlayed(state.turnNumber)})`),
+      table,
+      el('h3', '', dict.diceChartTitle),
+      buildDiceChartSvg(),
+    ],
+    footerNodes: [againBtn],
+  });
+}
+
+function askHumanTradeOffer(aiPlayer, giveMap, receiveMap) {
+  return new Promise((resolve) => {
+    const dict = t().offerModal;
+    const summary = el('div', 'offer-summary');
+
+    const wantsBox = el('div', 'offer-box');
+    wantsBox.appendChild(el('div', 'offer-box-title', dict.wants));
+    const wantsItems = el('div', 'offer-items');
+    for (const r of RESOURCES) {
+      if (receiveMap[r] > 0) {
+        wantsItems.appendChild(createResourceIconSvg(r, 18));
+        wantsItems.appendChild(el('span', '', `${receiveMap[r]}× ${t().resources[r]}`));
+      }
+    }
+    wantsBox.appendChild(wantsItems);
+
+    const offersBox = el('div', 'offer-box');
+    offersBox.appendChild(el('div', 'offer-box-title', dict.offers));
+    const offersItems = el('div', 'offer-items');
+    for (const r of RESOURCES) {
+      if (giveMap[r] > 0) {
+        offersItems.appendChild(createResourceIconSvg(r, 18));
+        offersItems.appendChild(el('span', '', `${giveMap[r]}× ${t().resources[r]}`));
+      }
+    }
+    offersBox.appendChild(offersItems);
+    summary.append(offersBox, wantsBox);
+
+    const acceptBtn = el('button', 'btn btn-primary', t().accept);
+    acceptBtn.type = 'button';
+    acceptBtn.addEventListener('click', () => { closeModal(true); resolve(true); });
+
+    const rejectBtn = el('button', 'btn btn-ghost', t().reject);
+    rejectBtn.type = 'button';
+    rejectBtn.addEventListener('click', () => { closeModal(true); resolve(false); });
+
+    openModal({
+      type: 'ai-offer',
+      title: dict.title(aiPlayer.name),
+      dismissable: false,
+      bodyNodes: [summary],
+      footerNodes: [acceptBtn, rejectBtn],
+    });
+  });
+}
+
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function pumpAiIfNeeded() {
+  if (aiRunning || state.phase === 'GAME_OVER') return;
+  const mySession = sessionId;
+  aiRunning = true;
+
+  try {
+    while (mySession === sessionId && state.phase !== 'GAME_OVER') {
+      const waitMs = fastMode ? 120 : 480;
+
+      // Handle AI discards during DISCARD phase even on human's turn
+      if (state.phase === 'DISCARD') {
+        const aiDiscardId = Object.keys(state.pendingDiscards)
+          .map(Number)
+          .find((id) => !state.players[id].isHuman);
+        if (aiDiscardId !== undefined) {
+          await delay(waitMs);
+          if (mySession !== sessionId) return;
+          submitDiscard(state, aiDiscardId, chooseDiscardCards(state, aiDiscardId));
+          renderUI();
+          continue;
+        }
+        // Only human discard left
+        if (state.pendingDiscards[0] && activeModalType !== 'discard') {
+          openDiscardModal();
+        }
+        break;
+      }
+
+      const current = state.players[state.currentPlayerId];
+      if (current.isHuman) {
+        if (state.phase === 'STEAL' && activeModalType !== 'steal') {
+          openStealModal();
+        }
+        break;
+      }
+
+      await delay(waitMs);
+      if (mySession !== sessionId) return;
+
+      const action = decideNextAiAction(state, current.id);
+      state.aiTurnState.actions += 1;
+
+      if (action.type === 'SETUP_SETTLEMENT') {
+        const res = placeSetupSettlement(state, action.vertexId ?? chooseSetupSettlement(state, current.id));
+        if (res.ok) { sound.playPlace(); handleRollEvents(res.events); }
+      } else if (action.type === 'SETUP_ROAD') {
+        const res = placeSetupRoad(state, action.edgeId ?? chooseSetupRoad(state, current.id));
+        if (res.ok) sound.playPlace();
+      } else if (action.type === 'ROLL') {
+        const res = rollDice(state);
+        if (res.ok) {
+          sound.playDice();
+          animateDice();
+          handleRollEvents(res.events);
+        }
+      } else if (action.type === 'MOVE_ROBBER') {
+        const res = moveRobber(state, action.hexId ?? chooseRobberHex(state, current.id));
+        if (res.ok) sound.playRobber();
+      } else if (action.type === 'STEAL') {
+        stealFrom(state, action.victimId ?? chooseStealTarget(state, current.id));
+      } else if (action.type === 'PLAY_KNIGHT') {
+        const res = playKnight(state);
+        if (res.ok) sound.playRobber();
+      } else if (action.type === 'PLAY_ROAD_BUILDING') {
+        playRoadBuilding(state);
+      } else if (action.type === 'PLAY_YEAR_OF_PLENTY') {
+        playYearOfPlenty(state, action.res1, action.res2);
+      } else if (action.type === 'PLAY_MONOPOLY') {
+        playMonopoly(state, action.resource);
+      } else if (action.type === 'BUILD_CITY') {
+        if (buildCity(state, action.vertexId).ok) sound.playPlace();
+      } else if (action.type === 'BUILD_SETTLEMENT') {
+        if (buildSettlement(state, action.vertexId).ok) sound.playPlace();
+      } else if (action.type === 'BUILD_ROAD') {
+        if (buildRoad(state, action.edgeId).ok) sound.playPlace();
+      } else if (action.type === 'BUY_DEV') {
+        buyDevCard(state);
+      } else if (action.type === 'BANK_TRADE') {
+        if (tradeWithBank(state, action.giveRes, action.receiveRes).ok) {
+          state.aiTurnState.bankTrades += 1;
+          sound.playTrade();
+        }
+      } else if (action.type === 'OFFER_TRADE') {
+        state.aiTurnState.offeredHuman = true;
+        renderUI();
+        const accepted = await askHumanTradeOffer(current, action.giveMap, action.receiveMap);
+        if (mySession !== sessionId) return;
+        if (accepted) {
+          if (executePlayerTrade(state, current.id, action.targetId, action.giveMap, action.receiveMap).ok) {
+            sound.playTrade();
+          }
+        } else {
+          state.log.push({ key: 'tradeRejected', params: { name: state.players[0].name } });
+        }
+      } else {
+        endTurn(state);
+      }
+
+      renderUI();
+      if (state.phase === 'GAME_OVER') {
+        sound.playVictory();
+        openGameOverModal();
+        break;
+      }
+    }
+  } finally {
+    if (mySession === sessionId) {
+      aiRunning = false;
+    }
+  }
+}
+
+// Wire topbar and dock controls
+dom.btnNewGame.addEventListener('click', () => openSetupModal());
+dom.btnRules.addEventListener('click', () => openRulesModal());
+dom.modalClose.addEventListener('click', () => closeModal(false));
+
+dom.btnSpeed.addEventListener('click', () => {
+  fastMode = !fastMode;
+  renderStaticLabels();
+});
+
+dom.btnSound.addEventListener('click', () => {
+  sound.setEnabled(!sound.enabled);
+  renderStaticLabels();
+});
+
+dom.btnLang.addEventListener('click', () => {
+  lang = lang === 'pl' ? 'en' : 'pl';
+  renderUI();
+  if (activeModalType === 'setup') openSetupModal();
+  if (activeModalType === 'rules') openRulesModal();
+});
+
+dom.btnRoll.addEventListener('click', () => {
+  if (!state.players[state.currentPlayerId].isHuman || state.phase !== 'ROLL') return;
+  const res = rollDice(state);
+  if (res.ok) {
+    sound.playDice();
+    animateDice();
+    afterStateChange();
+    handleRollEvents(res.events);
+  }
+});
+
+for (const [btn, mode] of [
+  [dom.btnRoad, 'road'],
+  [dom.btnSettlement, 'settlement'],
+  [dom.btnCity, 'city'],
+]) {
+  btn.addEventListener('click', () => {
+    if (!state.players[state.currentPlayerId].isHuman || state.phase !== 'MAIN') return;
+    buildMode = buildMode === mode ? null : mode;
+    renderUI();
+  });
+}
+
+dom.btnBuyDev.addEventListener('click', () => {
+  if (!state.players[state.currentPlayerId].isHuman || state.phase !== 'MAIN') return;
+  buildMode = null;
+  const res = buyDevCard(state);
+  if (res.ok) {
+    sound.playGain();
+    showHint(`${t().devCards[res.card.type].name}!`);
+    afterStateChange();
+  } else if (res.error === 'empty_deck') {
+    showHint(t().hints.noDeck);
+  }
+});
+
+dom.btnTrade.addEventListener('click', () => {
+  if (!state.players[state.currentPlayerId].isHuman || state.phase !== 'MAIN') return;
+  buildMode = null;
+  openTradeModal();
+});
+
+dom.btnCancelMode.addEventListener('click', () => {
+  buildMode = null;
+  renderUI();
+});
+
+dom.btnEndTurn.addEventListener('click', () => {
+  if (!state.players[state.currentPlayerId].isHuman || state.phase !== 'MAIN') return;
+  buildMode = null;
+  if (endTurn(state).ok) {
+    afterStateChange();
+  }
+});
+
+document.addEventListener('keydown', (e) => {
+  if (activeModalType) {
+    if (e.key === 'Escape') closeModal(false);
+    return;
+  }
+  if (e.key === 'Escape' && buildMode) {
+    buildMode = null;
+    renderUI();
+  } else if (e.key === ' ' && state.players[state.currentPlayerId].isHuman) {
+    if (document.activeElement?.tagName === 'BUTTON' || document.activeElement?.tagName === 'INPUT') return;
+    e.preventDefault();
+    if (state.phase === 'ROLL') dom.btnRoll.click();
+    else if (state.phase === 'MAIN' && !buildMode) dom.btnEndTurn.click();
+  }
+});
+
+// Initial render with live board behind Setup modal
+renderUI();
+openSetupModal();

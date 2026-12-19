@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Osadnicy z Catanu — wyslucha.com</title>
+  <meta name="description" content="Zagraj w Osadników z Catanu przeciwko przeciwnikom AI bezpośrednio w przeglądarce na wyslucha.com/catan/." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpolygon points='16,2 29,9.5 29,22.5 16,30 3,22.5 3,9.5' fill='%23c66843' stroke='%236b472a' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%23f7efde'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <a href="/" class="back-link" id="back-home-link">← wyslucha.com</a>
+        <div class="title-wrap">
+          <h1 id="app-title">Osadnicy z Catanu</h1>
+          <span class="meta-chip" id="turn-badge">Tura 1</span>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button type="button" id="btn-rules" class="btn btn-ghost">Zasady</button>
+        <button type="button" id="btn-speed" class="btn btn-ghost">Tempo: normalne</button>
+        <button type="button" id="btn-sound" class="btn btn-ghost" aria-pressed="true">Dźwięk wł.</button>
+        <button type="button" id="btn-lang" class="btn btn-ghost">EN</button>
+        <button type="button" id="btn-new-game" class="btn btn-primary">Nowa gra</button>
+      </div>
+    </header>
+
+    <main class="game-layout">
+      <section class="board-stage" aria-label="Plansza Catan">
+        <div id="phase-banner" class="phase-banner">Nowa gra</div>
+        <div class="board-frame">
+          <svg id="board-svg" class="board-svg" xmlns="http://www.w3.org/2000/svg"></svg>
+          <div id="dice-hud" class="dice-hud" aria-live="polite">
+            <div class="die" id="die-1">–</div>
+            <div class="die" id="die-2">–</div>
+            <span class="dice-sum" id="dice-sum"></span>
+          </div>
+          <div id="bank-strip" class="bank-strip" aria-label="Bank"></div>
+        </div>
+        <div id="hint-toast" class="hint-toast hidden" role="status"></div>
+      </section>
+
+      <aside class="sidebar">
+        <section class="panel players-panel" aria-labelledby="standings-heading">
+          <h2 id="standings-heading" class="panel-heading">Gracze</h2>
+          <div id="players-list" class="players-list"></div>
+        </section>
+
+        <section class="panel log-panel" aria-labelledby="log-heading">
+          <h2 id="log-heading" class="panel-heading">Dziennik</h2>
+          <ol id="game-log" class="game-log"></ol>
+        </section>
+      </aside>
+    </main>
+
+    <footer class="bottom-dock">
+      <div class="dock-section hand-section">
+        <span class="dock-label" id="hand-heading">Twoje surowce</span>
+        <div id="hand-cards" class="hand-cards"></div>
+      </div>
+
+      <div class="dock-section dev-section">
+        <span class="dock-label" id="dev-heading">Karty rozwoju</span>
+        <div id="dev-cards" class="dev-cards"></div>
+      </div>
+
+      <div class="dock-section actions-section">
+        <span class="dock-label" id="build-heading">Budowa</span>
+        <div class="action-buttons">
+          <button type="button" id="btn-roll" class="btn btn-accent">Rzuć kostkami</button>
+          <button type="button" id="btn-build-road" class="btn btn-build" data-mode="road">
+            <span class="btn-main-label" id="label-road">Droga</span>
+            <span class="cost-row" id="cost-road"></span>
+          </button>
+          <button type="button" id="btn-build-settlement" class="btn btn-build" data-mode="settlement">
+            <span class="btn-main-label" id="label-settlement">Osada</span>
+            <span class="cost-row" id="cost-settlement"></span>
+          </button>
+          <button type="button" id="btn-build-city" class="btn btn-build" data-mode="city">
+            <span class="btn-main-label" id="label-city">Miasto</span>
+            <span class="cost-row" id="cost-city"></span>
+          </button>
+          <button type="button" id="btn-buy-dev" class="btn btn-build">
+            <span class="btn-main-label" id="label-dev">Karta rozwoju</span>
+            <span class="cost-row" id="cost-dev"></span>
+          </button>
+          <button type="button" id="btn-trade" class="btn btn-secondary">Handel</button>
+          <button type="button" id="btn-cancel-mode" class="btn btn-ghost hidden">Anuluj</button>
+          <button type="button" id="btn-end-turn" class="btn btn-primary">Zakończ turę</button>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div id="modal-card" class="modal-card">
+      <div class="modal-header">
+        <h2 id="modal-title" class="modal-title"></h2>
+        <button type="button" id="modal-close" class="btn-icon hidden" aria-label="Zamknij">×</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+      <div id="modal-footer" class="modal-footer"></div>
+    </div>
+  </div>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
