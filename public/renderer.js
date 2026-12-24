@@ -364,31 +364,39 @@ export class BoardRenderer {
     // Move coast rim behind hexes by putting it inside harborLayer order properly
     this.svg.insertBefore(this.coastRing, this.hexLayer);
 
-    // 4. Number Tokens
+    // 4. Number Tokens (with distance from 7 in parentheses, e.g. 6 (1), 10 (3))
     const pipMap = { 2: 1, 3: 2, 4: 3, 5: 4, 6: 5, 8: 5, 9: 4, 10: 3, 11: 2, 12: 1 };
     for (const hex of board.hexes) {
       if (hex.number === null) continue;
       const isRobber = hex.id === state.robberHex;
       const isRed = hex.number === 6 || hex.number === 8;
+      const distFrom7 = Math.abs(7 - hex.number);
       const tg = el('g', {
         transform: `translate(${hex.x.toFixed(1)} ${hex.y.toFixed(1)})`,
         class: isRobber ? 'number-token dimmed' : 'number-token',
       }, this.tokenLayer);
-      el('circle', {
-        cx: 0,
-        cy: 0,
-        r: 18.5,
+      el('rect', {
+        x: -27,
+        y: -16,
+        width: 54,
+        height: 32,
+        rx: 16,
         fill: '#f7efde',
         stroke: '#7e623f',
         'stroke-width': 1.8,
         filter: 'url(#piece-shadow)',
       }, tg);
-      el('text', {
+      const numText = el('text', {
         x: 0,
         y: 3.5,
         'text-anchor': 'middle',
         class: isRed ? 'token-num hot' : 'token-num',
-      }, tg).textContent = String(hex.number);
+      }, tg);
+      numText.textContent = String(hex.number);
+      el('tspan', {
+        class: 'token-dist',
+        dx: 2.5,
+      }, numText).textContent = `(${distFrom7})`;
 
       const pips = pipMap[hex.number] || 0;
       const startX = -((pips - 1) * 4.4) / 2;

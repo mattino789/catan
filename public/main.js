@@ -109,6 +109,7 @@ const dom = {
   btnCancelMode: document.getElementById('btn-cancel-mode'),
   btnEndTurn: document.getElementById('btn-end-turn'),
   modalBackdrop: document.getElementById('modal-backdrop'),
+  modalCard: document.getElementById('modal-card'),
   modalTitle: document.getElementById('modal-title'),
   modalClose: document.getElementById('modal-close'),
   modalBody: document.getElementById('modal-body'),
@@ -542,8 +543,9 @@ function afterStateChange() {
 }
 
 // Modals helper
-function openModal({ type, title, dismissable = true, bodyNodes = [], footerNodes = [] }) {
+function openModal({ type, title, dismissable = true, wide = false, bodyNodes = [], footerNodes = [] }) {
   activeModalType = type;
+  dom.modalCard.classList.toggle('wide', Boolean(wide));
   dom.modalTitle.textContent = title;
   dom.modalClose.classList.toggle('hidden', !dismissable);
   dom.modalBody.innerHTML = '';
@@ -556,6 +558,7 @@ function openModal({ type, title, dismissable = true, bodyNodes = [], footerNode
 function closeModal(force = false) {
   if (!force && dom.modalClose.classList.contains('hidden')) return;
   activeModalType = null;
+  dom.modalCard.classList.remove('wide');
   dom.modalBackdrop.classList.add('hidden');
 }
 
@@ -662,6 +665,7 @@ function openTradeModal() {
 
   const renderContent = () => {
     const body = [];
+    const topBar = el('div', 'trade-top-bar');
     const tabs = el('div', 'tabs');
     const tabBank = el('button', `tab-btn${tab === 'bank' ? ' active' : ''}`, dict.tabBank);
     tabBank.type = 'button';
@@ -670,12 +674,16 @@ function openTradeModal() {
     tabPlayers.type = 'button';
     tabPlayers.addEventListener('click', () => { tab = 'players'; statusText = ''; renderContent(); });
     tabs.append(tabBank, tabPlayers);
-    body.push(tabs);
+    topBar.appendChild(tabs);
 
     const footer = [];
 
     if (tab === 'bank') {
-      body.push(el('label', '', dict.youGive));
+      body.push(topBar);
+      const cols = el('div', 'trade-columns');
+
+      const giveCol = el('div', 'trade-col');
+      giveCol.appendChild(el('span', 'trade-col-label', dict.youGive));
       const giveGrid = el('div', 'picker-grid');
       for (const r of RESOURCES) {
         const ratio = getTradeRatio(state, human.id, r);
@@ -692,9 +700,10 @@ function openTradeModal() {
         });
         giveGrid.appendChild(btn);
       }
-      body.push(giveGrid);
+      giveCol.appendChild(giveGrid);
 
-      body.push(el('label', '', dict.youReceive));
+      const recCol = el('div', 'trade-col');
+      recCol.appendChild(el('span', 'trade-col-label', dict.youReceive));
       const recGrid = el('div', 'picker-grid');
       for (const r of RESOURCES) {
         const btn = el('button', `res-pick-btn${recRes === r ? ' selected' : ''}`);
@@ -706,7 +715,10 @@ function openTradeModal() {
         btn.addEventListener('click', () => { recRes = r; renderContent(); });
         recGrid.appendChild(btn);
       }
-      body.push(recGrid);
+      recCol.appendChild(recGrid);
+
+      cols.append(giveCol, recCol);
+      body.push(cols);
 
       const ratio = getTradeRatio(state, human.id, giveRes);
       const canExec = human.resources[giveRes] >= ratio && state.bank[recRes] > 0 && giveRes !== recRes;
@@ -723,7 +735,7 @@ function openTradeModal() {
       });
       footer.push(execBtn);
     } else {
-      const partnerWrap = el('div', 'field');
+      const partnerWrap = el('div', 'trade-partner-inline');
       partnerWrap.appendChild(el('label', '', dict.selectPartner));
       const sel = el('select');
       for (const p of state.players) {
@@ -732,9 +744,13 @@ function openTradeModal() {
       }
       sel.addEventListener('change', () => { partnerId = Number(sel.value); });
       partnerWrap.appendChild(sel);
-      body.push(partnerWrap);
+      topBar.appendChild(partnerWrap);
+      body.push(topBar);
 
-      body.push(el('label', '', dict.youGive));
+      const cols = el('div', 'trade-columns');
+
+      const giveCol = el('div', 'trade-col');
+      giveCol.appendChild(el('span', 'trade-col-label', dict.youGive));
       for (const r of RESOURCES) {
         const row = el('div', 'counter-row');
         const left = el('div', 'counter-left');
@@ -751,10 +767,11 @@ function openTradeModal() {
         plus.addEventListener('click', () => { offerGive[r] += 1; renderContent(); });
         ctrl.append(minus, el('span', 'counter-val', String(offerGive[r])), plus);
         row.append(left, ctrl);
-        body.push(row);
+        giveCol.appendChild(row);
       }
 
-      body.push(el('label', '', dict.youReceive));
+      const recCol = el('div', 'trade-col');
+      recCol.appendChild(el('span', 'trade-col-label', dict.youReceive));
       for (const r of RESOURCES) {
         const row = el('div', 'counter-row');
         const left = el('div', 'counter-left');
@@ -771,8 +788,11 @@ function openTradeModal() {
         plus.addEventListener('click', () => { offerRec[r] += 1; renderContent(); });
         ctrl.append(minus, el('span', 'counter-val', String(offerRec[r])), plus);
         row.append(left, ctrl);
-        body.push(row);
+        recCol.appendChild(row);
       }
+
+      cols.append(giveCol, recCol);
+      body.push(cols);
 
       const proposeBtn = el('button', 'btn btn-primary', dict.proposeTrade);
       proposeBtn.type = 'button';
@@ -817,6 +837,7 @@ function openTradeModal() {
       type: 'trade',
       title: dict.title,
       dismissable: true,
+      wide: true,
       bodyNodes: body,
       footerNodes: footer,
     });
