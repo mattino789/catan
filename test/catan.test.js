@@ -7,6 +7,7 @@ import {
   chooseSetupSettlement,
   chooseStealTarget,
   decideNextAiAction,
+  findWillingTradePartner,
 } from '../public/ai.js';
 import { createSeededRng, generateBoard } from '../public/board.js';
 import { RESOURCES } from '../public/constants.js';
@@ -386,6 +387,37 @@ test('port trade ratios and player trades work accurately', () => {
   );
   assert.equal(state.players[0].resources.brick, 1);
   assert.equal(state.players[1].resources.ore, 1);
+});
+
+test('findWillingTradePartner picks willing AI with lowest public VP and reports rejections when none accept', () => {
+  const state = createGame({ playerCount: 4, difficulty: 'easy', layout: 'classic', seed: 23 });
+  state.buildings = {
+    0: { playerId: 1, type: 'city' }, // 2 VP
+    2: { playerId: 2, type: 'settlement' }, // 1 VP
+    4: { playerId: 3, type: 'settlement' }, // 1 VP
+  };
+  state.players[0].resources = { wood: 2, brick: 0, sheep: 0, wheat: 0, ore: 0 };
+  // Player 1 has 2 ore (2 VP), player 2 has 0 ore (missing), player 3 has 4 ore (1 VP, surplus)
+  state.players[1].resources = { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 2 };
+  state.players[2].resources = { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0 };
+  state.players[3].resources = { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 4 };
+
+  const give = { wood: 2, brick: 0, sheep: 0, wheat: 0, ore: 0 };
+  const rec = { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 1 };
+  const match = findWillingTradePartner(state, 0, give, rec);
+  assert.equal(match.partnerId, 3);
+  assert.equal(match.results.length, 3);
+  assert.equal(match.results.find((r) => r.playerId === 2).reasonKey, 'missing');
+
+  // When no player has the requested resource, partnerId is null with per-player reasons
+  const noneMatch = findWillingTradePartner(
+    state,
+    0,
+    { wood: 1, brick: 0, sheep: 0, wheat: 0, ore: 0 },
+    { wood: 0, brick: 1, sheep: 0, wheat: 0, ore: 0 }
+  );
+  assert.equal(noneMatch.partnerId, null);
+  assert.equal(noneMatch.results.every((r) => r.accept === false && r.reasonKey === 'missing'), true);
 });
 
 test('full AI-vs-AI simulations complete cleanly without deadlocks or negative resources', () => {

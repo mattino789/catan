@@ -6,6 +6,7 @@ import {
   chooseStealTarget,
   decideNextAiAction,
   evaluateTradeOffer,
+  findWillingTradePartner,
 } from './ai.js';
 import { sound } from './audio.js';
 import {
@@ -654,7 +655,7 @@ function openTradeModal() {
   const dict = t().tradeModal;
   const resDict = t().resources;
   const human = state.players[0];
-  let tab = 'bank';
+  let tab = 'players';
   let giveRes = RESOURCES.find((r) => human.resources[r] >= getTradeRatio(state, human.id, r)) || 'wood';
   let recRes = RESOURCES.find((r) => r !== giveRes) || 'brick';
   let partnerId = state.players.find((p) => !p.isHuman)?.id ?? 1;
@@ -667,13 +668,15 @@ function openTradeModal() {
     const body = [];
     const topBar = el('div', 'trade-top-bar');
     const tabs = el('div', 'tabs');
-    const tabBank = el('button', `tab-btn${tab === 'bank' ? ' active' : ''}`, dict.tabBank);
-    tabBank.type = 'button';
-    tabBank.addEventListener('click', () => { tab = 'bank'; statusText = ''; renderContent(); });
     const tabPlayers = el('button', `tab-btn${tab === 'players' ? ' active' : ''}`, dict.tabPlayers);
     tabPlayers.type = 'button';
+    tabPlayers.id = 'trade-tab-players';
     tabPlayers.addEventListener('click', () => { tab = 'players'; statusText = ''; renderContent(); });
-    tabs.append(tabBank, tabPlayers);
+    const tabBank = el('button', `tab-btn${tab === 'bank' ? ' active' : ''}`, dict.tabBank);
+    tabBank.type = 'button';
+    tabBank.id = 'trade-tab-bank';
+    tabBank.addEventListener('click', () => { tab = 'bank'; statusText = ''; renderContent(); });
+    tabs.append(tabPlayers, tabBank);
     topBar.appendChild(tabs);
 
     const footer = [];
@@ -794,8 +797,42 @@ function openTradeModal() {
       cols.append(giveCol, recCol);
       body.push(cols);
 
-      const proposeBtn = el('button', 'btn btn-primary', dict.proposeTrade);
+      const findBtn = el('button', 'btn btn-primary', dict.findTrader);
+      findBtn.type = 'button';
+      findBtn.id = 'btn-find-trader';
+      findBtn.addEventListener('click', () => {
+        if (totalCards(offerGive) === 0 || totalCards(offerRec) === 0) {
+          statusText = dict.noResources;
+          statusClass = 'err';
+          renderContent();
+          return;
+        }
+        const match = findWillingTradePartner(state, human.id, offerGive, offerRec);
+        if (match.partnerId !== null) {
+          const partner = state.players[match.partnerId];
+          const res = executePlayerTrade(state, human.id, match.partnerId, offerGive, offerRec);
+          if (res.ok) {
+            partnerId = match.partnerId;
+            sound.playTrade();
+            statusText = dict.accepted(partner.name);
+            statusClass = 'ok';
+            for (const r of RESOURCES) { offerGive[r] = 0; offerRec[r] = 0; }
+            renderUI();
+            renderContent();
+            return;
+          }
+        }
+        const details = match.results
+          .map((item) => `${item.name}: ${dict.reasons[item.reasonKey] || item.reasonKey}`)
+          .join(', ');
+        statusText = dict.noOneAccepted(details);
+        statusClass = 'err';
+        renderContent();
+      });
+
+      const proposeBtn = el('button', 'btn btn-secondary', dict.proposeTrade);
       proposeBtn.type = 'button';
+      proposeBtn.id = 'btn-propose-trade';
       proposeBtn.addEventListener('click', () => {
         if (totalCards(offerGive) === 0 || totalCards(offerRec) === 0) {
           statusText = dict.noResources;
@@ -821,7 +858,7 @@ function openTradeModal() {
         statusClass = 'err';
         renderContent();
       });
-      footer.push(proposeBtn);
+      footer.push(findBtn, proposeBtn);
     }
 
     if (statusText) {

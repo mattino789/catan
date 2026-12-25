@@ -345,6 +345,28 @@ export function evaluateTradeOffer(state, aiId, proposerId, aiReceives, aiGives)
   return { accept: false, reasonKey: 'unfair' };
 }
 
+export function findWillingTradePartner(state, proposerId, proposerGives, proposerReceives) {
+  const results = [];
+  const accepting = [];
+
+  for (const p of state.players) {
+    if (p.id === proposerId || p.isHuman) continue;
+    const decision = evaluateTradeOffer(state, p.id, proposerId, proposerGives, proposerReceives);
+    results.push({ playerId: p.id, name: p.name, ...decision });
+    if (decision.accept) {
+      accepting.push({ playerId: p.id, vp: getPublicVP(state, p.id) });
+    }
+  }
+
+  if (accepting.length === 0) {
+    return { partnerId: null, results };
+  }
+
+  // Prefer the accepting opponent with the lowest public VP (tie-break by playerId)
+  accepting.sort((a, b) => a.vp - b.vp || a.playerId - b.playerId);
+  return { partnerId: accepting[0].playerId, results };
+}
+
 function chooseBankTradeToGoal(state, playerId, cost) {
   const player = state.players[playerId];
   const { miss } = missingForCost(player.resources, cost);
