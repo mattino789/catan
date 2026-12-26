@@ -390,12 +390,51 @@ function renderUI() {
   dom.btnRoll.disabled = !canRoll;
   dom.btnRoll.classList.toggle('hidden', !canRoll);
 
-  dom.btnRoad.disabled = !canMain || !canAfford(human.resources, BUILDING_COSTS.road) || getLegalRoadEdges(state, human.id).length === 0;
-  dom.btnSettlement.disabled = !canMain || !canAfford(human.resources, BUILDING_COSTS.settlement) || getLegalSettlementVertices(state, human.id).length === 0;
-  dom.btnCity.disabled = !canMain || !canAfford(human.resources, BUILDING_COSTS.city) || getLegalCityVertices(state, human.id).length === 0;
+  const legalRoads = getLegalRoadEdges(state, human.id);
+  const legalSettlements = getLegalSettlementVertices(state, human.id);
+  const legalCities = getLegalCityVertices(state, human.id);
+  const affordRoad = canAfford(human.resources, BUILDING_COSTS.road);
+  const affordSettlement = canAfford(human.resources, BUILDING_COSTS.settlement);
+  const affordCity = canAfford(human.resources, BUILDING_COSTS.city);
+  const affordDev = canAfford(human.resources, BUILDING_COSTS.devCard);
+
+  dom.labelRoad.textContent = `${dict.road} (${human.pieces.roads})`;
+  dom.btnRoad.disabled = !canMain || !affordRoad || legalRoads.length === 0;
+  dom.btnRoad.title = human.pieces.roads <= 0
+    ? dict.hints.noPieces
+    : legalRoads.length === 0
+      ? dict.hints.noRoadSpace
+      : !affordRoad
+        ? dict.hints.notEnoughResources
+        : '';
+
+  dom.labelSettlement.textContent = `${dict.settlement} (${human.pieces.settlements})`;
+  dom.btnSettlement.disabled = !canMain || !affordSettlement || legalSettlements.length === 0;
+  dom.btnSettlement.title = human.pieces.settlements <= 0
+    ? dict.hints.noPieces
+    : legalSettlements.length === 0
+      ? dict.hints.noSettlementSpace
+      : !affordSettlement
+        ? dict.hints.notEnoughResources
+        : '';
+
+  dom.labelCity.textContent = `${dict.city} (${human.pieces.cities})`;
+  dom.btnCity.disabled = !canMain || !affordCity || legalCities.length === 0;
+  dom.btnCity.title = human.pieces.cities <= 0
+    ? dict.hints.noPieces
+    : legalCities.length === 0
+      ? dict.hints.noCityTarget
+      : !affordCity
+        ? dict.hints.notEnoughResources
+        : '';
+
   dom.labelDev.textContent = `${dict.buyDev} (${state.devDeck.length})`;
-  dom.btnBuyDev.disabled = !canMain || !canAfford(human.resources, BUILDING_COSTS.devCard) || state.devDeck.length === 0;
-  dom.btnBuyDev.title = state.devDeck.length === 0 ? dict.hints.noDeck : '';
+  dom.btnBuyDev.disabled = !canMain || !affordDev || state.devDeck.length === 0;
+  dom.btnBuyDev.title = state.devDeck.length === 0
+    ? dict.hints.noDeck
+    : !affordDev
+      ? dict.hints.notEnoughResources
+      : '';
   dom.btnTrade.disabled = !canMain;
   dom.btnEndTurn.disabled = !canMain;
 
