@@ -84,6 +84,21 @@ export function createResourceIconSvg(resource, size = 18) {
       'font-weight': 700,
       fill: '#233b4d',
     }, svg).textContent = '?';
+  } else if (resource === 'dev') {
+    el('rect', {
+      x: 4,
+      y: 2.5,
+      width: 16,
+      height: 19,
+      rx: 2.5,
+      fill: '#59446e',
+      stroke: '#36254a',
+      'stroke-width': 1.2,
+    }, svg);
+    el('polygon', {
+      points: '12,6.5 13.5,10.2 17.5,10.5 14.4,13 15.4,16.8 12,14.7 8.6,16.8 9.6,13 6.5,10.5 10.5,10.2',
+      fill: '#f4d37a',
+    }, svg);
   }
   return svg;
 }

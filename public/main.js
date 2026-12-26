@@ -298,12 +298,18 @@ function renderUI() {
   // Bank strip
   dom.bankStrip.innerHTML = '';
   for (const r of RESOURCES) {
-    const item = el('span', 'bank-item');
+    const item = el('span', `bank-item${state.bank[r] === 0 ? ' empty' : ''}`);
     item.title = dict.resources[r];
     item.appendChild(createResourceIconSvg(r, 14));
     item.appendChild(document.createTextNode(String(state.bank[r])));
     dom.bankStrip.appendChild(item);
   }
+  const devBankItem = el('span', `bank-item bank-item-dev${state.devDeck.length === 0 ? ' empty' : ''}`);
+  devBankItem.id = 'bank-dev-count';
+  devBankItem.title = state.devDeck.length === 0 ? dict.hints.noDeck : dict.devCardsTitle;
+  devBankItem.appendChild(createResourceIconSvg('dev', 14));
+  devBankItem.appendChild(document.createTextNode(String(state.devDeck.length)));
+  dom.bankStrip.appendChild(devBankItem);
 
   // Players list
   dom.playersList.innerHTML = '';
@@ -387,7 +393,9 @@ function renderUI() {
   dom.btnRoad.disabled = !canMain || !canAfford(human.resources, BUILDING_COSTS.road) || getLegalRoadEdges(state, human.id).length === 0;
   dom.btnSettlement.disabled = !canMain || !canAfford(human.resources, BUILDING_COSTS.settlement) || getLegalSettlementVertices(state, human.id).length === 0;
   dom.btnCity.disabled = !canMain || !canAfford(human.resources, BUILDING_COSTS.city) || getLegalCityVertices(state, human.id).length === 0;
+  dom.labelDev.textContent = `${dict.buyDev} (${state.devDeck.length})`;
   dom.btnBuyDev.disabled = !canMain || !canAfford(human.resources, BUILDING_COSTS.devCard) || state.devDeck.length === 0;
+  dom.btnBuyDev.title = state.devDeck.length === 0 ? dict.hints.noDeck : '';
   dom.btnTrade.disabled = !canMain;
   dom.btnEndTurn.disabled = !canMain;
 

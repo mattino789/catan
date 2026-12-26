@@ -379,6 +379,16 @@ body {
   gap: 3px;
 }
 
+.bank-item-dev {
+  padding-left: 8px;
+  border-left: 1px solid rgba(107, 71, 42, 0.28);
+}
+
+.bank-item.empty {
+  color: var(--crimson);
+  opacity: 0.72;
+}
+
 .hint-toast {
   position: absolute;
   bottom: 16px;
