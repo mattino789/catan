@@ -509,3 +509,47 @@ test('full AI-vs-AI simulations complete cleanly without deadlocks or negative r
     assert.ok(getTotalVP(state, state.winnerId) >= state.targetVP);
   }
 });
+
+test('stats module records wins, losses, turns, fastest win, history limit, and reset', async () => {
+  const { loadStats, recordGameResult, resetStats, summarizeStats } = await import('../public/stats.js');
+  const store = new Map();
+  const mockStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+  };
+
+  const initial = loadStats(mockStorage);
+  assert.equal(initial.gamesPlayed, 0);
+  assert.equal(initial.wins, 0);
+  assert.equal(initial.losses, 0);
+  assert.equal(initial.fastestWinTurns, null);
+
+  recordGameResult({ won: true, turns: 22, vp: 10, targetVP: 10, difficulty: 'medium', players: 4 }, mockStorage);
+  recordGameResult({ won: false, turns: 18, vp: 8, targetVP: 10, difficulty: 'hard', players: 4 }, mockStorage);
+  const after = recordGameResult(
+    { won: true, turns: 14, vp: 10, targetVP: 10, difficulty: 'medium', players: 3 },
+    mockStorage
+  );
+
+  assert.equal(after.gamesPlayed, 3);
+  assert.equal(after.wins, 2);
+  assert.equal(after.losses, 1);
+  assert.equal(after.totalTurns, 54);
+  assert.equal(after.fastestWinTurns, 14);
+  assert.equal(after.history.length, 3);
+  assert.equal(after.history[0].turns, 14);
+  assert.equal(after.history[0].won, true);
+
+  const summary = summarizeStats(after);
+  assert.equal(summary.winRate, 67);
+  assert.equal(summary.avgTurns, '18.0');
+  assert.equal(summary.avgWinTurns, '18.0');
+
+  const cleared = resetStats(mockStorage);
+  assert.equal(cleared.gamesPlayed, 0);
+  assert.equal(cleared.wins, 0);
+  assert.equal(cleared.losses, 0);
+  assert.equal(cleared.fastestWinTurns, null);
+  assert.equal(cleared.history.length, 0);
+});
+

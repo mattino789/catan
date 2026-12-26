@@ -45,6 +45,7 @@ import {
   tradeWithBank,
 } from './engine.js';
 import { BoardRenderer, createResourceIconSvg } from './renderer.js';
+import { loadStats, recordGameResult, resetStats, summarizeStats } from './stats.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -56,6 +57,8 @@ let sessionId = 0;
 let aiRunning = false;
 let activeModalType = null;
 let hintTimer = null;
+let playerStats = loadStats();
+let statsRecordedForGame = false;
 
 function t() {
   return I18N[lang];
@@ -72,6 +75,7 @@ const dom = {
   backHome: document.getElementById('back-home-link'),
   appTitle: document.getElementById('app-title'),
   turnBadge: document.getElementById('turn-badge'),
+  btnStats: document.getElementById('btn-stats'),
   btnRules: document.getElementById('btn-rules'),
   btnSpeed: document.getElementById('btn-speed'),
   btnSound: document.getElementById('btn-sound'),
@@ -249,6 +253,10 @@ function renderStaticLabels() {
   document.documentElement.lang = lang;
   dom.appTitle.textContent = dict.appTitle;
   dom.backHome.textContent = dict.backHome;
+  dom.btnStats.textContent =
+    playerStats.gamesPlayed > 0
+      ? dict.statsBadge(playerStats.wins, playerStats.losses)
+      : dict.stats;
   dom.btnRules.textContent = dict.rules;
   dom.btnSpeed.textContent = fastMode ? dict.speedFast : dict.speedNormal;
   dom.btnSound.textContent = sound.enabled ? dict.soundOn : dict.soundOff;
@@ -691,6 +699,7 @@ function openSetupModal() {
     sessionId += 1;
     aiRunning = false;
     buildMode = null;
+    statsRecordedForGame = false;
     state = createGame({
       playerCount: Number(playersSelect.value),
       difficulty: diffSelect.value,
@@ -1220,8 +1229,130 @@ function buildDiceChartSvg() {
   return svg;
 }
 
+function buildStatsGrid(stats) {
+  const dict = t().statsModal;
+  const s = summarizeStats(stats);
+  const grid = el('div', 'stats-grid');
+
+  const cards = [
+    { val: String(s.wins), label: dict.wins, cls: 'win' },
+    { val: String(s.losses), label: dict.losses, cls: 'loss' },
+    { val: s.avgTurns !== null ? s.avgTurns : '–', label: dict.avgTurns, cls: '' },
+    { val: s.fastestWinTurns !== null ? String(s.fastestWinTurns) : '–', label: dict.fastestWin, cls: '' },
+  ];
+
+  for (const item of cards) {
+    const card = el('div', 'stat-card');
+    card.appendChild(el('span', `stat-value${item.cls ? ` ${item.cls}` : ''}`, item.val));
+    card.appendChild(el('span', 'stat-label', item.label));
+    grid.appendChild(card);
+  }
+  return grid;
+}
+
+function buildStatsHistoryTable(stats) {
+  const dict = t().statsModal;
+  const setupDict = t().setup;
+  const table = el('table', 'summary-table');
+  const thead = el('thead');
+  const hr = el('tr');
+  for (const h of [dict.resultCol, dict.turnsCol, dict.vpCol, dict.diffCol]) {
+    hr.appendChild(el('th', '', h));
+  }
+  thead.appendChild(hr);
+  table.appendChild(thead);
+
+  const tbody = el('tbody');
+  for (const row of stats.history) {
+    const tr = el('tr');
+    const resTd = el('td', row.won ? 'result-win' : 'result-loss', row.won ? dict.winLabel : dict.lossLabel);
+    const diffLabel = setupDict[row.difficulty] || row.difficulty;
+    tr.append(
+      resTd,
+      el('td', '', String(row.turns)),
+      el('td', '', `${row.vp}/${row.targetVP}`),
+      el('td', '', diffLabel)
+    );
+    tbody.appendChild(tr);
+  }
+  table.appendChild(tbody);
+  return table;
+}
+
+function openStatsModal() {
+  const dict = t().statsModal;
+  let confirmingReset = false;
+
+  const renderContent = () => {
+    playerStats = loadStats();
+    const body = [buildStatsGrid(playerStats)];
+
+    if (playerStats.history.length === 0) {
+      body.push(el('p', '', dict.empty));
+    } else {
+      body.push(el('h3', '', dict.historyHeading), buildStatsHistoryTable(playerStats));
+    }
+
+    const footer = [];
+    if (playerStats.gamesPlayed > 0) {
+      const resetBtn = el(
+        'button',
+        confirmingReset ? 'btn btn-primary' : 'btn btn-ghost',
+        confirmingReset ? dict.confirmResetBtn : dict.resetBtn
+      );
+      resetBtn.type = 'button';
+      resetBtn.id = 'btn-reset-stats';
+      resetBtn.addEventListener('click', () => {
+        if (!confirmingReset) {
+          confirmingReset = true;
+          renderContent();
+          return;
+        }
+        playerStats = resetStats();
+        confirmingReset = false;
+        renderStaticLabels();
+        renderContent();
+      });
+      footer.push(resetBtn);
+    }
+
+    const closeBtn = el('button', 'btn btn-primary', t().close);
+    closeBtn.type = 'button';
+    closeBtn.addEventListener('click', () => closeModal(true));
+    footer.push(closeBtn);
+
+    openModal({
+      type: 'stats',
+      title: dict.title,
+      dismissable: true,
+      bodyNodes: body,
+      footerNodes: footer,
+    });
+  };
+
+  renderContent();
+}
+
+function recordFinishedGameOnce() {
+  if (statsRecordedForGame || state.phase !== 'GAME_OVER' || state.winnerId === null) return;
+  statsRecordedForGame = true;
+  const human = state.players[0];
+  playerStats = recordGameResult({
+    won: state.winnerId === human.id,
+    turns: state.turnNumber,
+    vp: getTotalVP(state, human.id),
+    targetVP: state.targetVP,
+    difficulty: state.difficulty,
+    players: state.players.length,
+  });
+  renderStaticLabels();
+}
+
 function openGameOverModal() {
+  recordFinishedGameOnce();
+
   const dict = t().gameOverModal;
+  const statsDict = t().statsModal;
   const winner = state.players[state.winnerId];
   const msg = winner?.isHuman ? dict.youWon : dict.aiWon;
 
@@ -1264,6 +1395,8 @@ function openGameOverModal() {
     bodyNodes: [
       el('p', '', `${msg} (${dict.turnsPlayed(state.turnNumber)})`),
       table,
+      el('h3', '', statsDict.careerHeading),
+      buildStatsGrid(playerStats),
       el('h3', '', dict.diceChartTitle),
       buildDiceChartSvg(),
     ],
@@ -1435,6 +1568,7 @@ async function pumpAiIfNeeded() {
 
 // Wire topbar and dock controls
 dom.btnNewGame.addEventListener('click', () => openSetupModal());
+dom.btnStats.addEventListener('click', () => openStatsModal());
 dom.btnRules.addEventListener('click', () => openRulesModal());
 dom.modalClose.addEventListener('click', () => closeModal(false));
 
@@ -1453,6 +1587,8 @@ dom.btnLang.addEventListener('click', () => {
   renderUI();
   if (activeModalType === 'setup') openSetupModal();
   if (activeModalType === 'rules') openRulesModal();
+  if (activeModalType === 'stats') openStatsModal();
+  if (activeModalType === 'gameover') openGameOverModal();
 });
 
 dom.btnRoll.addEventListener('click', () => {

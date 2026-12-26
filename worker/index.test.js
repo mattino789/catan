@@ -45,6 +45,7 @@ test('serves /catan/ and allowlisted assets with strict zero-unsafe-inline CSP',
   const env = createMockEnv({
     '/index.html': { body: '<!doctype html><title>Catan</title>', contentType: 'text/html; charset=utf-8' },
     '/main.js': { body: 'console.log("catan");', contentType: 'text/javascript; charset=utf-8' },
+    '/stats.js': { body: 'export function loadStats() {}', contentType: 'text/javascript; charset=utf-8' },
   });
 
   const htmlRes = await worker.fetch(new Request('https://wyslucha.com/catan/'), env);
@@ -64,6 +65,9 @@ test('serves /catan/ and allowlisted assets with strict zero-unsafe-inline CSP',
   assert.equal(jsRes.status, 200);
   assert.equal(jsRes.headers.get('content-type'), 'text/javascript; charset=utf-8');
   assert.doesNotMatch(jsRes.headers.get('content-security-policy') || '', /unsafe-inline/);
+
+  const statsRes = await worker.fetch(new Request('https://wyslucha.com/catan/stats.js'), env);
+  assert.equal(statsRes.status, 200);
 
   // Local dev compatibility (non-production hostname serving /)
   const localRes = await worker.fetch(new Request('http://localhost:8787/'), env);

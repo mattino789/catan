@@ -9,6 +9,7 @@ const ALLOWED_ASSETS = new Set([
   '/ai.js',
   '/renderer.js',
   '/audio.js',
+  '/stats.js',
   '/main.js',
 ]);
 
