@@ -251,7 +251,7 @@ body {
 /* Main Layout */
 .game-layout {
   display: grid;
-  grid-template-columns: 1fr 296px;
+  grid-template-columns: minmax(460px, 1fr) minmax(520px, 640px);
   gap: 12px;
   padding: 10px 14px;
   min-height: 0;
@@ -557,18 +557,58 @@ body {
   margin-bottom: 8px;
 }
 
-.players-list {
+.players-log-panel {
+  flex: 1;
+  padding: 10px;
+}
+
+.panel-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.panel-header-row .panel-heading {
+  width: 100%;
+  margin-bottom: 6px;
+}
+
+.log-columns-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
   display: flex;
   flex-direction: column;
+}
+
+.players-header-grid {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: grid;
   gap: 6px;
+  background: var(--parchment);
+  padding-bottom: 6px;
+  border-bottom: 1.5px solid rgba(107, 71, 42, 0.28);
+}
+
+.players-header-grid.cols-3,
+.log-turn-row.cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.players-header-grid.cols-4,
+.log-turn-row.cols-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .player-card {
   border-radius: var(--radius-sm);
   border: 1.5px solid rgba(107, 71, 42, 0.24);
   background: #fbf6ec;
-  padding: 7px 9px;
+  padding: 6px 7px;
   transition: border-color 0.2s ease, background-color 0.2s ease;
+  min-width: 0;
 }
 
 .player-card.active {
@@ -581,20 +621,20 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  margin-bottom: 4px;
+  gap: 4px;
+  margin-bottom: 3px;
 }
 
 .player-id-wrap {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 5px;
   min-width: 0;
 }
 
 .player-swatch {
-  width: 12px;
-  height: 12px;
+  width: 11px;
+  height: 11px;
   border-radius: 50%;
   flex-shrink: 0;
   border: 1.5px solid #2b2118;
@@ -606,7 +646,7 @@ body {
 .swatch-ivory { background: #efe7d6; border-color: #3c3429; }
 
 .player-name {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 700;
   white-space: nowrap;
   overflow: hidden;
@@ -615,7 +655,7 @@ body {
 
 .player-vp {
   font-family: var(--font-serif);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--wood-dark);
   white-space: nowrap;
@@ -624,22 +664,22 @@ body {
 .player-stats {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  font-size: 11px;
+  gap: 5px;
+  font-size: 10.5px;
   color: var(--ink-muted);
 }
 
 .player-badges {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 4px;
+  gap: 3px;
+  margin-top: 3px;
 }
 
 .badge {
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 700;
-  padding: 1px 6px;
+  padding: 1px 5px;
   border-radius: 999px;
   background: var(--wood-border);
   color: #fff8eb;
@@ -649,32 +689,123 @@ body {
   background: #4e5d6c;
 }
 
-.log-panel {
-  flex: 1;
+.log-matrix {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
 }
 
-.game-log {
-  list-style: none;
-  overflow-y: auto;
+.log-turn-block {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 12px;
-  color: var(--ink);
-  padding-right: 4px;
-  max-height: 260px;
 }
 
-.game-log li {
-  padding: 3px 6px;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.45);
-  border-bottom: 1px solid rgba(107, 71, 42, 0.12);
+.log-turn-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
 }
 
-.game-log li:last-child {
-  background: #fff2cc;
+.log-turn-bar::before,
+.log-turn-bar::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: rgba(107, 71, 42, 0.22);
+}
+
+.log-global-notice {
+  font-size: 11px;
   font-weight: 600;
+  text-align: center;
+  color: var(--wood-dark);
+  background: rgba(235, 217, 184, 0.6);
+  border-radius: 4px;
+  padding: 3px 8px;
+}
+
+.log-turn-row {
+  display: grid;
+  gap: 6px;
+  align-items: stretch;
+}
+
+.log-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.36);
+  border: 1px solid rgba(107, 71, 42, 0.14);
+  min-width: 0;
+}
+
+.log-cell.empty {
+  background: rgba(255, 255, 255, 0.14);
+  border-style: dashed;
+  border-color: rgba(107, 71, 42, 0.1);
+}
+
+.log-item {
+  font-size: 11px;
+  line-height: 1.28;
+  padding: 3px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.72);
+  border-left: 3px solid rgba(107, 71, 42, 0.35);
+  color: var(--ink);
+  word-break: break-word;
+}
+
+.log-item-roll {
+  font-weight: 700;
+  background: #fff7e0;
+  border-left-color: var(--gold);
+}
+
+.log-item-gain {
+  background: #edf7ef;
+  border-left-color: #2f7a41;
+  color: #1c4c27;
+}
+
+.log-item-build {
+  background: #f9f0e2;
+  border-left-color: var(--wood-border);
+  font-weight: 600;
+}
+
+.log-item-trade {
+  background: #eaf5f7;
+  border-left-color: var(--teal);
+  color: #12404a;
+}
+
+.log-item-special {
+  background: #f3ecfa;
+  border-left-color: #59446e;
+  color: #36254a;
+  font-weight: 600;
+}
+
+.log-item-danger {
+  background: #fcebe9;
+  border-left-color: var(--crimson);
+  color: #7c1e17;
+}
+
+.log-item-latest {
+  box-shadow: 0 0 0 1.5px var(--gold);
+  background: #fff1c2;
+  font-weight: 700;
 }
 
 /* Bottom Dock */
@@ -1245,6 +1376,12 @@ body {
 }
 
 /* Responsive */
+@media (max-width: 1120px) {
+  .game-layout {
+    grid-template-columns: minmax(380px, 1fr) minmax(420px, 480px);
+  }
+}
+
 @media (max-width: 960px) {
   .game-layout {
     grid-template-columns: 1fr;
@@ -1256,11 +1393,7 @@ body {
   }
 
   .sidebar {
-    max-height: none;
-  }
-
-  .game-log {
-    max-height: 170px;
+    max-height: 440px;
   }
 
   .actions-section {
@@ -1273,6 +1406,16 @@ body {
 }
 
 @media (max-width: 600px) {
+  .players-header-grid.cols-4,
+  .log-matrix.cols-4 {
+    min-width: 480px;
+  }
+
+  .players-header-grid.cols-3,
+  .log-matrix.cols-3 {
+    min-width: 360px;
+  }
+
   .topbar {
     padding: 8px 10px;
   }

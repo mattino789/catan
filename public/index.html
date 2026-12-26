@@ -44,14 +44,14 @@
       </section>
 
       <aside class="sidebar">
-        <section class="panel players-panel" aria-labelledby="standings-heading">
-          <h2 id="standings-heading" class="panel-heading">Gracze</h2>
-          <div id="players-list" class="players-list"></div>
-        </section>
-
-        <section class="panel log-panel" aria-labelledby="log-heading">
-          <h2 id="log-heading" class="panel-heading">Dziennik</h2>
-          <ol id="game-log" class="game-log"></ol>
+        <section class="panel players-log-panel" aria-labelledby="log-heading">
+          <div class="panel-header-row">
+            <h2 id="log-heading" class="panel-heading">Gracze i dziennik</h2>
+          </div>
+          <div class="log-columns-scroll">
+            <div id="players-list" class="players-header-grid cols-4"></div>
+            <div id="game-log" class="log-matrix" role="log" aria-live="polite"></div>
+          </div>
         </section>
       </aside>
     </main>

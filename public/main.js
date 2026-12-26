@@ -88,7 +88,7 @@ const dom = {
   diceSum: document.getElementById('dice-sum'),
   bankStrip: document.getElementById('bank-strip'),
   hintToast: document.getElementById('hint-toast'),
-  standingsHeading: document.getElementById('standings-heading'),
+  logScroll: document.querySelector('.log-columns-scroll'),
   playersList: document.getElementById('players-list'),
   logHeading: document.getElementById('log-heading'),
   gameLog: document.getElementById('game-log'),
@@ -145,41 +145,56 @@ function formatResourceMap(map) {
   return parts.join(', ');
 }
 
-function formatLogEntry(entry) {
+function formatCompactLogEntry(entry) {
   const dict = t();
-  const fn = dict.log[entry.key];
+  const fn = dict.logCompact[entry.key];
   const p = entry.params || {};
   if (!fn) return entry.key;
 
   switch (entry.key) {
     case 'gameStart': return fn(p.n);
-    case 'placeSettlement': return fn(p.name, p.round);
-    case 'placeRoad': return fn(p.name);
-    case 'roll': return fn(p.name, p.d1, p.d2, p.sum);
-    case 'production': return fn(p.name, formatResourceMap(p.gained || {}));
+    case 'placeSettlement': return fn(p.round);
+    case 'placeRoad': return fn();
+    case 'roll': return fn(p.d1, p.d2, p.sum);
+    case 'production': return fn(formatResourceMap(p.gained || {}));
     case 'bankShortage': return fn(dict.resources[p.resource] || p.resource);
     case 'robberSeven': return fn();
-    case 'discard': return fn(p.name, p.n);
-    case 'moveRobber': return fn(p.name, dict.resources[p.terrain] || p.terrain, p.number);
-    case 'steal': return fn(p.thief, p.victim);
-    case 'stealYou': return fn(p.thief, p.victim, dict.resources[p.resource] || p.resource);
-    case 'buildRoad': return fn(p.name);
-    case 'buildSettlement': return fn(p.name);
-    case 'buildCity': return fn(p.name);
-    case 'buyDev': return fn(p.name);
-    case 'playKnight': return fn(p.name);
-    case 'playRoadBuilding': return fn(p.name);
-    case 'playYearOfPlenty': return fn(p.name, dict.resources[p.r1], dict.resources[p.r2]);
-    case 'playMonopoly': return fn(p.name, dict.resources[p.resource], p.count);
-    case 'bankTrade': return fn(p.name, p.giveAmt, dict.resources[p.giveRes], dict.resources[p.recRes]);
-    case 'playerTrade': return fn(p.from, p.to, formatResourceMap(p.give), formatResourceMap(p.receive));
-    case 'longestRoad': return fn(p.name, p.len);
-    case 'largestArmy': return fn(p.name, p.n);
-    case 'endTurn': return fn(p.name);
-    case 'victory': return fn(p.name, p.vp);
+    case 'discard': return fn(p.n);
+    case 'moveRobber': return fn(dict.resources[p.terrain] || p.terrain, p.number);
+    case 'steal': return fn(p.victim);
+    case 'stealYou': return fn(p.victim, dict.resources[p.resource] || p.resource);
+    case 'buildRoad': return fn();
+    case 'buildSettlement': return fn();
+    case 'buildCity': return fn();
+    case 'buyDev': return fn();
+    case 'playKnight': return fn();
+    case 'playRoadBuilding': return fn();
+    case 'playYearOfPlenty': return fn(dict.resources[p.r1], dict.resources[p.r2]);
+    case 'playMonopoly': return fn(dict.resources[p.resource], p.count);
+    case 'bankTrade': return fn(p.giveAmt, dict.resources[p.giveRes], dict.resources[p.recRes]);
+    case 'playerTrade': return fn(p.to, formatResourceMap(p.give), formatResourceMap(p.receive));
+    case 'longestRoad': return fn(p.len);
+    case 'largestArmy': return fn(p.n);
+    case 'victory': return fn(p.vp);
     case 'tradeRejected': return fn(p.name);
     default: return entry.key;
   }
+}
+
+function getLogItemClass(key) {
+  if (key === 'roll') return 'log-item-roll';
+  if (key === 'production') return 'log-item-gain';
+  if (key === 'buildRoad' || key === 'buildSettlement' || key === 'buildCity' || key === 'placeSettlement' || key === 'placeRoad' || key === 'buyDev') {
+    return 'log-item-build';
+  }
+  if (key === 'bankTrade' || key === 'playerTrade' || key === 'tradeRejected') return 'log-item-trade';
+  if (key === 'playKnight' || key === 'playRoadBuilding' || key === 'playYearOfPlenty' || key === 'playMonopoly' || key === 'longestRoad' || key === 'largestArmy' || key === 'victory') {
+    return 'log-item-special';
+  }
+  if (key === 'robberSeven' || key === 'discard' || key === 'moveRobber' || key === 'steal' || key === 'stealYou') {
+    return 'log-item-danger';
+  }
+  return '';
 }
 
 function renderCostRow(container, cost) {
@@ -263,8 +278,7 @@ function renderStaticLabels() {
   dom.btnSound.setAttribute('aria-pressed', String(sound.enabled));
   dom.btnLang.textContent = dict.langSwitch;
   dom.btnNewGame.textContent = dict.newGame;
-  dom.standingsHeading.textContent = dict.standings;
-  dom.logHeading.textContent = dict.logTitle;
+  dom.logHeading.textContent = dict.playersAndLog;
   dom.handHeading.textContent = dict.handTitle;
   dom.devHeading.textContent = dict.devCardsTitle;
   dom.buildHeading.textContent = dict.buildTitle;
@@ -287,6 +301,7 @@ function renderUI() {
   const human = state.players[0];
   const current = state.players[state.currentPlayerId];
   const isHumanTurn = current.isHuman && state.phase !== 'GAME_OVER';
+  const colClass = state.players.length === 3 ? 'cols-3' : 'cols-4';
 
   renderStaticLabels();
   dom.turnBadge.textContent = `${dict.turn} ${state.turnNumber}`;
@@ -319,22 +334,20 @@ function renderUI() {
   devBankItem.appendChild(document.createTextNode(String(state.devDeck.length)));
   dom.bankStrip.appendChild(devBankItem);
 
-  // Players list
+  // Players column headers
+  dom.playersList.className = `players-header-grid ${colClass}`;
   dom.playersList.innerHTML = '';
   for (const p of state.players) {
     const card = el('div', `player-card${p.id === state.currentPlayerId && state.phase !== 'GAME_OVER' ? ' active' : ''}`);
     const top = el('div', 'player-card-top');
     const idWrap = el('div', 'player-id-wrap');
     idWrap.appendChild(el('span', `player-swatch swatch-${p.color.id}`));
-    const nameText = p.isHuman ? `${p.name} (${dict.you})` : p.name;
+    const nameText = p.isHuman ? `${p.name}` : p.name;
     idWrap.appendChild(el('span', 'player-name', nameText));
     top.appendChild(idWrap);
 
     const vp = p.isHuman ? getTotalVP(state, p.id) : getPublicVP(state, p.id);
-    const vpLabel = p.isHuman && getTotalVP(state, p.id) !== getPublicVP(state, p.id)
-      ? `${vp} ${dict.vpShort}`
-      : `${vp} ${dict.vpShort}`;
-    top.appendChild(el('span', 'player-vp', vpLabel));
+    top.appendChild(el('span', 'player-vp', `${vp} ${dict.vpShort}`));
     card.appendChild(top);
 
     const stats = el('div', 'player-stats');
@@ -351,12 +364,64 @@ function renderUI() {
     dom.playersList.appendChild(card);
   }
 
-  // Log
+  // Turn-aligned multi-column log
+  dom.gameLog.className = `log-matrix ${colClass}`;
   dom.gameLog.innerHTML = '';
-  for (const entry of state.log.slice(-30)) {
-    dom.gameLog.appendChild(el('li', '', formatLogEntry(entry)));
+  const visibleEntries = state.log.filter((entry) => entry.key !== 'endTurn');
+  const latestEntry = visibleEntries.length > 0 ? visibleEntries[visibleEntries.length - 1] : null;
+
+  const turnGroups = [];
+  let currentGroup = null;
+  for (const entry of visibleEntries) {
+    const turnNum = entry.turn ?? 0;
+    if (!currentGroup || currentGroup.turn !== turnNum) {
+      currentGroup = {
+        turn: turnNum,
+        globals: [],
+        byPlayer: state.players.map(() => []),
+      };
+      turnGroups.push(currentGroup);
+    }
+    if (entry.playerId === null || entry.playerId === undefined || !currentGroup.byPlayer[entry.playerId]) {
+      currentGroup.globals.push(entry);
+    } else {
+      currentGroup.byPlayer[entry.playerId].push(entry);
+    }
   }
-  dom.gameLog.scrollTop = dom.gameLog.scrollHeight;
+
+  for (const group of turnGroups) {
+    const block = el('div', 'log-turn-block');
+    const turnLabel = group.turn === 0 ? dict.setupTurnLabel : `${dict.turn} ${group.turn}`;
+    block.appendChild(el('div', 'log-turn-bar', turnLabel));
+
+    for (const gEntry of group.globals) {
+      block.appendChild(el('div', 'log-global-notice', formatCompactLogEntry(gEntry)));
+    }
+
+    const hasPlayerItems = group.byPlayer.some((arr) => arr.length > 0);
+    if (hasPlayerItems) {
+      const row = el('div', `log-turn-row ${colClass}`);
+      for (let pid = 0; pid < state.players.length; pid += 1) {
+        const items = group.byPlayer[pid];
+        const cell = el('div', `log-cell${items.length === 0 ? ' empty' : ''}`);
+        for (const item of items) {
+          const catClass = getLogItemClass(item.key);
+          const isLatest = item === latestEntry ? ' log-item-latest' : '';
+          cell.appendChild(
+            el('div', `log-item${catClass ? ` ${catClass}` : ''}${isLatest}`, formatCompactLogEntry(item))
+          );
+        }
+        row.appendChild(cell);
+      }
+      block.appendChild(row);
+    }
+
+    dom.gameLog.appendChild(block);
+  }
+
+  if (dom.logScroll) {
+    dom.logScroll.scrollTop = dom.logScroll.scrollHeight;
+  }
 
   // Hand cards
   dom.handCards.innerHTML = '';
@@ -1546,7 +1611,12 @@ async function pumpAiIfNeeded() {
             sound.playTrade();
           }
         } else {
-          state.log.push({ key: 'tradeRejected', params: { name: state.players[0].name } });
+          state.log.push({
+            key: 'tradeRejected',
+            params: { name: state.players[0].name },
+            turn: state.turnNumber,
+            playerId: current.id,
+          });
         }
       } else {
         endTurn(state);

@@ -45,8 +45,8 @@ function spendResources(player, bank, cost) {
   }
 }
 
-function createLogEntry(key, params = {}) {
-  return { key, params };
+function createLogEntry(key, params = {}, turn = 0, playerId = null) {
+  return { key, params, turn, playerId };
 }
 
 export function createGame({
@@ -124,7 +124,7 @@ export function createGame({
     winnerId: null,
     buildings: {}, // { vertexId: { playerId, type: 'settlement' | 'city' } }
     roads: {}, // { edgeId: playerId }
-    log: [createLogEntry('gameStart', { n: count })],
+    log: [createLogEntry('gameStart', { n: count }, 0, null)],
     aiTurnState: { actions: 0, bankTrades: 0, offeredHuman: false },
     _rng: random,
   };
@@ -134,10 +134,12 @@ function getRng(state) {
   return typeof state._rng === 'function' ? state._rng : Math.random;
 }
 
-function pushLog(state, key, params = {}) {
-  state.log.push(createLogEntry(key, params));
-  if (state.log.length > 80) {
-    state.log.splice(0, state.log.length - 80);
+function pushLog(state, key, params = {}, playerId = state.currentPlayerId) {
+  const isSetup = state.phase === 'SETUP_SETTLEMENT' || state.phase === 'SETUP_ROAD';
+  const turn = isSetup ? 0 : state.turnNumber;
+  state.log.push(createLogEntry(key, params, turn, playerId));
+  if (state.log.length > 240) {
+    state.log.splice(0, state.log.length - 240);
   }
 }
 
@@ -375,7 +377,7 @@ export function updateLongestRoad(state) {
     const newHolder = tiedPlayers[0].id;
     state.longestRoadHolder = newHolder;
     state.longestRoadLength = maxLen;
-    pushLog(state, 'longestRoad', { name: state.players[newHolder].name, len: maxLen });
+    pushLog(state, 'longestRoad', { name: state.players[newHolder].name, len: maxLen }, newHolder);
     return newHolder;
   }
 
@@ -407,7 +409,7 @@ export function updateLargestArmy(state) {
     const newHolder = leaders[0].id;
     state.largestArmyHolder = newHolder;
     state.largestArmySize = maxKnights;
-    pushLog(state, 'largestArmy', { name: state.players[newHolder].name, n: maxKnights });
+    pushLog(state, 'largestArmy', { name: state.players[newHolder].name, n: maxKnights }, newHolder);
     return newHolder;
   }
   return null;
@@ -591,13 +593,13 @@ export function rollDice(state, forcedDice = null) {
       });
     } else {
       // Official shortage rule: multiple claimants and bank short -> nobody gets it
-      pushLog(state, 'bankShortage', { resource: res });
+      pushLog(state, 'bankShortage', { resource: res }, null);
     }
   }
 
   for (const [pIdStr, gained] of Object.entries(gainedByPlayer)) {
     const p = state.players[Number(pIdStr)];
-    pushLog(state, 'production', { name: p.name, gained });
+    pushLog(state, 'production', { name: p.name, gained }, p.id);
   }
 
   state.phase = 'MAIN';
@@ -634,7 +636,7 @@ export function submitDiscard(state, playerId, cards) {
   }
 
   delete state.pendingDiscards[playerId];
-  pushLog(state, 'discard', { name: player.name, n: required });
+  pushLog(state, 'discard', { name: player.name, n: required }, player.id);
 
   if (Object.keys(state.pendingDiscards).length === 0) {
     state.phase = 'MOVE_ROBBER';
@@ -1006,12 +1008,17 @@ export function executePlayerTrade(state, fromId, toId, giveMap, receiveMap) {
     to.resources[r] = to.resources[r] + g - rec;
   }
 
-  pushLog(state, 'playerTrade', {
-    from: from.name,
-    to: to.name,
-    give: { ...giveMap },
-    receive: { ...receiveMap },
-  });
+  pushLog(
+    state,
+    'playerTrade',
+    {
+      from: from.name,
+      to: to.name,
+      give: { ...giveMap },
+      receive: { ...receiveMap },
+    },
+    fromId
+  );
   return { ok: true, events: [{ type: 'playerTrade', fromId, toId }] };
 }
 
