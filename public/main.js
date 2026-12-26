@@ -378,6 +378,19 @@ function renderUI() {
       } else {
         const check = canPlayDevCard(state, human.id, type);
         btn.disabled = !check.ok || !isHumanTurn;
+        if (btn.disabled) {
+          let reasonText = '';
+          if (!isHumanTurn || check.reason === 'not_turn') {
+            reasonText = dict.hints.notYourTurn;
+          } else if (check.reason === 'wrong_phase') {
+            reasonText = dict.hints.wrongPhaseDev;
+          } else if (dict.hints[check.reason]) {
+            reasonText = dict.hints[check.reason];
+          }
+          if (reasonText) {
+            btn.title = `${dict.devCards[type].desc}\n(${reasonText})`;
+          }
+        }
         btn.addEventListener('click', () => handlePlayDevCard(type));
       }
       dom.devCards.appendChild(btn);
