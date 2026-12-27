@@ -225,6 +225,10 @@ export const I18N = {
     },
     offerModal: {
       title: (name) => `Oferta od ${name}`,
+      improvedTitle: (name) => `Poprawiona oferta od ${name}`,
+      improvedNote: (name) => `${name} dorzuca dodatkowy surowiec i proponuje lepszy przelicznik:`,
+      noBetterOffer: (name) => `${name} nie może zaproponować lepszego przelicznika.`,
+      tooWeak: 'Zbyt słaby przelicznik',
       wants: 'Chce od ciebie',
       offers: 'Oferuje ci',
     },
@@ -509,6 +513,10 @@ export const I18N = {
     },
     offerModal: {
       title: (name) => `Trade Offer from ${name}`,
+      improvedTitle: (name) => `Improved Offer from ${name}`,
+      improvedNote: (name) => `${name} adds an extra resource for a better ratio:`,
+      noBetterOffer: (name) => `${name} cannot offer a better ratio.`,
+      tooWeak: 'Ratio too weak',
       wants: 'Wants from you',
       offers: 'Offers you',
     },

@@ -8,6 +8,7 @@ import {
   chooseStealTarget,
   decideNextAiAction,
   findWillingTradePartner,
+  improveHumanTradeOffer,
 } from '../public/ai.js';
 import { createSeededRng, generateBoard } from '../public/board.js';
 import { RESOURCES } from '../public/constants.js';
@@ -418,6 +419,38 @@ test('findWillingTradePartner picks willing AI with lowest public VP and reports
   );
   assert.equal(noneMatch.partnerId, null);
   assert.equal(noneMatch.results.every((r) => r.accept === false && r.reasonKey === 'missing'), true);
+});
+
+test('improveHumanTradeOffer sweetens 1:1 to 2:1 when surplus unlocks goal and returns null otherwise', () => {
+  const state = createGame({ playerCount: 4, difficulty: 'medium', layout: 'classic', seed: 29 });
+  // Give player 1 a settlement so city is a valid goal (needs 2 wheat + 3 ore)
+  state.buildings = { 0: { playerId: 1, type: 'settlement' } };
+  state.players[0].resources = { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 1 };
+  // Player 1 is 1 ore away from city and has 2 extra surplus wood
+  state.players[1].resources = { wood: 2, brick: 0, sheep: 0, wheat: 2, ore: 2 };
+
+  const firstOffer = {
+    type: 'OFFER_TRADE',
+    targetId: 0,
+    giveMap: { wood: 1, brick: 0, sheep: 0, wheat: 0, ore: 0 },
+    receiveMap: { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 1 },
+  };
+
+  const improved = improveHumanTradeOffer(state, 1, firstOffer);
+  assert.ok(improved);
+  assert.equal(improved.giveMap.wood, 2);
+  assert.equal(improved.receiveMap.ore, 1);
+
+  // Without extra surplus wood, AI cannot improve the offer
+  state.players[1].resources.wood = 1;
+  assert.equal(improveHumanTradeOffer(state, 1, firstOffer), null);
+
+  // On hard difficulty, AI refuses to sweeten 2:1 when human is at targetVP - 2
+  state.players[1].resources.wood = 3;
+  state.players[1].difficulty = 'hard';
+  state.targetVP = 4;
+  state.buildings[2] = { playerId: 0, type: 'city' }; // human has 2 VP = targetVP - 2
+  assert.equal(improveHumanTradeOffer(state, 1, firstOffer), null);
 });
 
 test('full AI-vs-AI simulations complete cleanly without deadlocks or negative resources', () => {

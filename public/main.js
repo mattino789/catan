@@ -7,6 +7,7 @@ import {
   decideNextAiAction,
   evaluateTradeOffer,
   findWillingTradePartner,
+  improveHumanTradeOffer,
 } from './ai.js';
 import { sound } from './audio.js';
 import {
@@ -1469,7 +1470,7 @@ function openGameOverModal() {
   });
 }
 
-function askHumanTradeOffer(aiPlayer, giveMap, receiveMap) {
+function askHumanTradeOffer(aiPlayer, giveMap, receiveMap, { isCounter = false } = {}) {
   return new Promise((resolve) => {
     const dict = t().offerModal;
     const summary = el('div', 'offer-summary');
@@ -1497,20 +1498,37 @@ function askHumanTradeOffer(aiPlayer, giveMap, receiveMap) {
     offersBox.appendChild(offersItems);
     summary.append(offersBox, wantsBox);
 
+    const bodyNodes = isCounter
+      ? [el('div', 'status-msg ok', dict.improvedNote(aiPlayer.name)), summary]
+      : [summary];
+
     const acceptBtn = el('button', 'btn btn-primary', t().accept);
     acceptBtn.type = 'button';
-    acceptBtn.addEventListener('click', () => { closeModal(true); resolve(true); });
+    acceptBtn.id = 'btn-offer-accept';
+    acceptBtn.addEventListener('click', () => { closeModal(true); resolve('accept'); });
+
+    const footerNodes = [acceptBtn];
+
+    if (!isCounter) {
+      const tooWeakBtn = el('button', 'btn btn-secondary', dict.tooWeak);
+      tooWeakBtn.type = 'button';
+      tooWeakBtn.id = 'btn-offer-too-weak';
+      tooWeakBtn.addEventListener('click', () => { closeModal(true); resolve('too_weak'); });
+      footerNodes.push(tooWeakBtn);
+    }
 
     const rejectBtn = el('button', 'btn btn-ghost', t().reject);
     rejectBtn.type = 'button';
-    rejectBtn.addEventListener('click', () => { closeModal(true); resolve(false); });
+    rejectBtn.id = 'btn-offer-reject';
+    rejectBtn.addEventListener('click', () => { closeModal(true); resolve('reject'); });
+    footerNodes.push(rejectBtn);
 
     openModal({
       type: 'ai-offer',
-      title: dict.title(aiPlayer.name),
+      title: isCounter ? dict.improvedTitle(aiPlayer.name) : dict.title(aiPlayer.name),
       dismissable: false,
-      bodyNodes: [summary],
-      footerNodes: [acceptBtn, rejectBtn],
+      bodyNodes,
+      footerNodes,
     });
   });
 }
@@ -1604,11 +1622,44 @@ async function pumpAiIfNeeded() {
       } else if (action.type === 'OFFER_TRADE') {
         state.aiTurnState.offeredHuman = true;
         renderUI();
-        const accepted = await askHumanTradeOffer(current, action.giveMap, action.receiveMap);
+        const choice = await askHumanTradeOffer(current, action.giveMap, action.receiveMap);
         if (mySession !== sessionId) return;
-        if (accepted) {
+        if (choice === 'accept') {
           if (executePlayerTrade(state, current.id, action.targetId, action.giveMap, action.receiveMap).ok) {
             sound.playTrade();
+          }
+        } else if (choice === 'too_weak') {
+          const improved = improveHumanTradeOffer(state, current.id, action);
+          if (improved) {
+            await delay(fastMode ? 120 : 320);
+            if (mySession !== sessionId) return;
+            const secondChoice = await askHumanTradeOffer(
+              current,
+              improved.giveMap,
+              improved.receiveMap,
+              { isCounter: true }
+            );
+            if (mySession !== sessionId) return;
+            if (secondChoice === 'accept') {
+              if (executePlayerTrade(state, current.id, improved.targetId, improved.giveMap, improved.receiveMap).ok) {
+                sound.playTrade();
+              }
+            } else {
+              state.log.push({
+                key: 'tradeRejected',
+                params: { name: state.players[0].name },
+                turn: state.turnNumber,
+                playerId: current.id,
+              });
+            }
+          } else {
+            showHint(t().offerModal.noBetterOffer(current.name));
+            state.log.push({
+              key: 'tradeRejected',
+              params: { name: state.players[0].name },
+              turn: state.turnNumber,
+              playerId: current.id,
+            });
           }
         } else {
           state.log.push({

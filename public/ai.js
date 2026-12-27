@@ -502,6 +502,64 @@ function considerHumanTradeOffer(state, playerId) {
   };
 }
 
+export function improveHumanTradeOffer(state, playerId, prevOffer) {
+  if (!prevOffer) return null;
+  const player = state.players[playerId];
+  const human = state.players[prevOffer.targetId];
+  if (!player || !human) return null;
+
+  const diff = getDifficulty(state, playerId);
+  // Hard AI won't sweeten a 2:1 deal for a human close to winning
+  if (diff === 'hard' && getTotalVP(state, human.id) >= state.targetVP - 2) {
+    return null;
+  }
+
+  const wantRes = RESOURCES.find((r) => (prevOffer.receiveMap[r] || 0) > 0);
+  if (!wantRes || human.resources[wantRes] < (prevOffer.receiveMap[wantRes] || 0)) {
+    return null;
+  }
+
+  const goal = pickGoalCost(state, playerId);
+  const reserve = goal ? goal.cost : {};
+
+  // Find an extra surplus card above goal reserve + already offered cards
+  let extraRes = null;
+  let bestSurplus = 0;
+  for (const r of RESOURCES) {
+    if (r === wantRes) continue;
+    const alreadyOffered = prevOffer.giveMap[r] || 0;
+    const remaining = player.resources[r] - alreadyOffered;
+    if (remaining < 1) continue;
+    const surplus = remaining - (reserve[r] || 0);
+    if (surplus > bestSurplus) {
+      bestSurplus = surplus;
+      extraRes = r;
+    }
+  }
+  if (!extraRes) return null;
+
+  // Decide whether paying 2:1 is worthwhile for AI:
+  // worthwhile if it completes the current goal immediately, trims >6 cards, or wantRes is high value
+  const missingNow = goal ? missingForCost(player.resources, goal.cost).total : 99;
+  const unlocksBuild = missingNow <= 1;
+  const manyCards = totalCards(player.resources) >= 7;
+  const wantWeight = resourceNeedWeight(state, playerId, wantRes);
+  const giveWeight = resourceNeedWeight(state, playerId, extraRes);
+  if (!unlocksBuild && !manyCards && wantWeight < giveWeight * 1.15) {
+    return null;
+  }
+
+  return {
+    type: 'OFFER_TRADE',
+    targetId: prevOffer.targetId,
+    giveMap: {
+      ...prevOffer.giveMap,
+      [extraRes]: (prevOffer.giveMap[extraRes] || 0) + 1,
+    },
+    receiveMap: { ...prevOffer.receiveMap },
+  };
+}
+
 export function decideNextAiAction(state, playerId) {
   const player = state.players[playerId];
 
