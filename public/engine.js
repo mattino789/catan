@@ -1,4 +1,4 @@
-import { generateBoard, createSeededRng } from './board.js';
+import { generateBoard, createSeededRng, pipWeight } from './board.js';
 import {
   AI_NAMES,
   BANK_SUPPLY,
@@ -1038,4 +1038,125 @@ export function endTurn(state) {
   state.freeRoadsRemaining = 0;
   state.aiTurnState = { actions: 0, bankTrades: 0, offeredHuman: false };
   return { ok: true, events: [{ type: 'endTurn', nextPlayerId: state.currentPlayerId }] };
+}
+
+export function computeWinProbabilities(state) {
+  const n = state.players.length;
+  if (n === 0) return [];
+
+  if (state.phase === 'GAME_OVER' && state.winnerId !== null) {
+    return state.players.map((p) => ({
+      playerId: p.id,
+      winProb: p.id === state.winnerId ? 100 : 0,
+      rank: p.id === state.winnerId ? 1 : 2,
+      incomePips: 0,
+      diversity: 0,
+      publicVP: getPublicVP(state, p.id),
+    }));
+  }
+
+  const metrics = state.players.map((p) => {
+    const publicVP = getPublicVP(state, p.id);
+    const resPips = { wood: 0, brick: 0, sheep: 0, wheat: 0, ore: 0 };
+    let incomePips = 0;
+    let rawPips = 0;
+
+    for (const [vIdStr, b] of Object.entries(state.buildings)) {
+      if (b.playerId !== p.id) continue;
+      const mult = b.type === 'city' ? 2 : 1;
+      const v = state.board.vertices[Number(vIdStr)];
+      if (!v) continue;
+      for (const hId of v.hexes) {
+        const hex = state.board.hexes[hId];
+        if (!hex || hex.terrain === 'desert') continue;
+        const w = pipWeight(hex.number) * mult;
+        rawPips += w;
+        const robberFactor = hId === state.robberHex ? 0.65 : 1.0;
+        incomePips += w * robberFactor;
+        resPips[hex.terrain] += w;
+      }
+    }
+
+    const diversity = RESOURCES.filter((r) => resPips[r] > 0).length;
+    const ports = getPlayerPorts(state, p.id);
+    let portBonus = 0;
+    for (const port of ports) {
+      if (port === 'any') portBonus += 1.1;
+      else if (resPips[port] > 0) portBonus += Math.min(2.4, 0.8 + resPips[port] * 0.25);
+      else portBonus += 0.35;
+    }
+
+    const handCount = totalCards(p.resources);
+    const handScore = Math.min(handCount, 7) * 0.32 - Math.max(0, handCount - 7) * 0.22;
+    const unplayedDev = p.devCards.filter((c) => !c.played).length;
+
+    let raceMomentum = 0;
+    if (state.longestRoadHolder !== p.id && p.longestRoadLength >= 4) {
+      const roadGap = Math.max(1, state.longestRoadLength + 1 - p.longestRoadLength);
+      if (roadGap <= 2) raceMomentum += 0.9 / roadGap;
+    }
+    if (state.largestArmyHolder !== p.id && p.knightsPlayed >= 2) {
+      const armyGap = Math.max(1, Math.max(3, state.largestArmySize + 1) - p.knightsPlayed);
+      if (armyGap <= 2) raceMomentum += 0.9 / armyGap;
+    }
+
+    const hasSettleSpot = p.pieces.settlements > 0 && getLegalSettlementVertices(state, p.id).length > 0;
+    const hasCitySpot = p.pieces.cities > 0 && getLegalCityVertices(state, p.id).length > 0;
+    const expansionBonus = (hasSettleSpot ? 0.55 : 0) + (hasCitySpot ? 0.35 : 0);
+
+    // Effective production rate (economy engine)
+    const rate = 1.6 + incomePips * 0.38 + diversity * 0.65 + portBonus + expansionBonus;
+    // Effective VP remaining adjusted for liquid assets (cards, unplayed dev cards, race momentum)
+    const assetBoost = Math.min(2.2, Math.max(0, handScore * 0.35 + unplayedDev * 0.42 + raceMomentum * 0.5));
+    const effRemaining = Math.max(0.35, state.targetVP - publicVP - assetBoost);
+    // Expected turns-to-win proxy (lower is stronger)
+    const eta = effRemaining / (rate / 10);
+
+    return {
+      playerId: p.id,
+      publicVP,
+      incomePips: Math.round(rawPips),
+      diversity,
+      eta,
+    };
+  });
+
+  // Softmax over -eta to convert strength into normalized win probabilities
+  const temp = 0.55;
+  const maxLogit = Math.max(...metrics.map((m) => -m.eta * temp));
+  const weights = metrics.map((m) => Math.exp(-m.eta * temp - maxLogit));
+  const sumW = weights.reduce((a, b) => a + b, 0) || 1;
+  const exactPcts = weights.map((w) => (w / sumW) * 100);
+
+  // Largest-remainder rounding so percentages always sum to 100
+  const floors = exactPcts.map((x) => Math.floor(x));
+  let remainder = 100 - floors.reduce((a, b) => a + b, 0);
+  const order = exactPcts
+    .map((x, idx) => ({ idx, frac: x - floors[idx] }))
+    .sort((a, b) => b.frac - a.frac);
+  for (let i = 0; i < remainder; i += 1) {
+    floors[order[i].idx] += 1;
+  }
+
+  // Compute rank (1 = highest win probability, ties share rank)
+  const sortedByScore = metrics
+    .map((m, idx) => ({ idx, prob: floors[idx], eta: m.eta }))
+    .sort((a, b) => b.prob - a.prob || a.eta - b.eta);
+  const ranks = new Array(n).fill(1);
+  for (let i = 0; i < sortedByScore.length; i += 1) {
+    if (i > 0 && sortedByScore[i].prob === sortedByScore[i - 1].prob) {
+      ranks[sortedByScore[i].idx] = ranks[sortedByScore[i - 1].idx];
+    } else {
+      ranks[sortedByScore[i].idx] = i + 1;
+    }
+  }
+
+  return metrics.map((m, idx) => ({
+    playerId: m.playerId,
+    winProb: floors[idx],
+    rank: ranks[idx],
+    incomePips: m.incomePips,
+    diversity: m.diversity,
+    publicVP: m.publicVP,
+  }));
 }

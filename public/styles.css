@@ -661,6 +661,36 @@ body {
   white-space: nowrap;
 }
 
+.winprob-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 4px;
+}
+
+.winprob-pill {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(107, 71, 42, 0.14);
+  color: var(--wood-dark);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.winprob-pill.leader {
+  background: #dff2e3;
+  color: #1c5b2a;
+}
+
+.winprob-bar {
+  flex: 1;
+  height: 6px;
+  display: block;
+  min-width: 24px;
+}
+
 .player-stats {
   display: flex;
   flex-wrap: wrap;

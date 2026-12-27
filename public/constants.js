@@ -107,6 +107,8 @@ export const I18N = {
     turn: 'Tura',
     bank: 'Bank',
     vpShort: 'PZ',
+    winChanceTooltip: (pct, rank, pips, div, vp) =>
+      `Szansa na wygraną: ${pct}% (#${rank})\nProdukcja: ${pips} oczek/rzut · Surowce: ${div}/5 · Jawne PZ: ${vp}`,
     cards: 'Karty',
     roads: 'Drogi',
     knights: 'Rycerze',
@@ -395,6 +397,8 @@ export const I18N = {
     turn: 'Turn',
     bank: 'Bank',
     vpShort: 'VP',
+    winChanceTooltip: (pct, rank, pips, div, vp) =>
+      `Win probability: ${pct}% (#${rank})\nProduction: ${pips} pips/roll · Resources: ${div}/5 · Public VP: ${vp}`,
     cards: 'Cards',
     roads: 'Roads',
     knights: 'Knights',

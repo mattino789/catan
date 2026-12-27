@@ -22,6 +22,7 @@ import {
   buyDevCard,
   canAfford,
   canPlayDevCard,
+  computeWinProbabilities,
   createGame,
   endTurn,
   executePlayerTrade,
@@ -336,20 +337,52 @@ function renderUI() {
   dom.bankStrip.appendChild(devBankItem);
 
   // Players column headers
+  const winProbs = computeWinProbabilities(state);
   dom.playersList.className = `players-header-grid ${colClass}`;
   dom.playersList.innerHTML = '';
   for (const p of state.players) {
+    const wp = winProbs[p.id];
     const card = el('div', `player-card${p.id === state.currentPlayerId && state.phase !== 'GAME_OVER' ? ' active' : ''}`);
     const top = el('div', 'player-card-top');
     const idWrap = el('div', 'player-id-wrap');
     idWrap.appendChild(el('span', `player-swatch swatch-${p.color.id}`));
-    const nameText = p.isHuman ? `${p.name}` : p.name;
-    idWrap.appendChild(el('span', 'player-name', nameText));
+    idWrap.appendChild(el('span', 'player-name', p.name));
     top.appendChild(idWrap);
 
     const vp = p.isHuman ? getTotalVP(state, p.id) : getPublicVP(state, p.id);
     top.appendChild(el('span', 'player-vp', `${vp} ${dict.vpShort}`));
     card.appendChild(top);
+
+    if (wp) {
+      const wpRow = el('div', 'winprob-row');
+      wpRow.title = dict.winChanceTooltip(wp.winProb, wp.rank, wp.incomePips, wp.diversity, wp.publicVP);
+      wpRow.appendChild(
+        el('span', `winprob-pill${wp.rank === 1 ? ' leader' : ''}`, `#${wp.rank} · ${wp.winProb}%`)
+      );
+      const barSvg = document.createElementNS(SVG_NS, 'svg');
+      barSvg.setAttribute('viewBox', '0 0 100 6');
+      barSvg.setAttribute('preserveAspectRatio', 'none');
+      barSvg.setAttribute('class', 'winprob-bar');
+      barSvg.setAttribute('aria-hidden', 'true');
+      const track = document.createElementNS(SVG_NS, 'rect');
+      track.setAttribute('x', '0');
+      track.setAttribute('y', '0');
+      track.setAttribute('width', '100');
+      track.setAttribute('height', '6');
+      track.setAttribute('rx', '3');
+      track.setAttribute('fill', '#e6dac5');
+      barSvg.appendChild(track);
+      const fill = document.createElementNS(SVG_NS, 'rect');
+      fill.setAttribute('x', '0');
+      fill.setAttribute('y', '0');
+      fill.setAttribute('width', String(Math.max(0, Math.min(100, wp.winProb))));
+      fill.setAttribute('height', '6');
+      fill.setAttribute('rx', '3');
+      fill.setAttribute('fill', wp.rank === 1 ? '#2f7a41' : '#9c7a4c');
+      barSvg.appendChild(fill);
+      wpRow.appendChild(barSvg);
+      card.appendChild(wpRow);
+    }
 
     const stats = el('div', 'player-stats');
     stats.appendChild(el('span', '', `${dict.cards}: ${totalCards(p.resources)}`));

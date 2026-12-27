@@ -19,6 +19,7 @@ import {
   buyDevCard,
   canPlayDevCard,
   computeLongestRoad,
+  computeWinProbabilities,
   createGame,
   endTurn,
   executePlayerTrade,
@@ -585,4 +586,51 @@ test('stats module records wins, losses, turns, fastest win, history limit, and 
   assert.equal(cleared.fastestWinTurns, null);
   assert.equal(cleared.history.length, 0);
 });
+
+test('computeWinProbabilities sums to 100%, ranks strong production engine above weak VP, and gives winner 100%', () => {
+  const state = createGame({ playerCount: 4, layout: 'classic', seed: 31 });
+  state.buildings = {};
+  state.roads = {};
+
+  // Find a high-pip interior vertex (adjacent to 3 land hexes, including 6 or 8) and a low-pip coastal vertex
+  const scoredVertices = state.board.vertices.map((v) => {
+    const pips = v.hexes.reduce((acc, hId) => {
+      const h = state.board.hexes[hId];
+      return acc + (h.number ? ({ 2: 1, 3: 2, 4: 3, 5: 4, 6: 5, 8: 5, 9: 4, 10: 3, 11: 2, 12: 1 }[h.number] || 0) : 0);
+    }, 0);
+    return { id: v.id, pips };
+  });
+  scoredVertices.sort((a, b) => b.pips - a.pips);
+  const topV1 = scoredVertices[0].id;
+  const topV2 = scoredVertices.find((x) => !state.board.vertices[topV1].neighbors.includes(x.id) && x.id !== topV1).id;
+  const lowV = scoredVertices[scoredVertices.length - 1].id;
+
+  // Player 1 has 2 cities on high-pip tiles (4 VP, huge economy) + 2 unplayed dev cards
+  state.buildings[topV1] = { playerId: 1, type: 'city' };
+  state.buildings[topV2] = { playerId: 1, type: 'city' };
+  state.players[1].devCards = [
+    { id: 1, type: 'knight', boughtTurn: 1, played: false },
+    { id: 2, type: 'knight', boughtTurn: 1, played: false },
+  ];
+  // Player 0 has 1 settlement on weakest tile + Longest Road (3 VP, tiny economy)
+  state.buildings[lowV] = { playerId: 0, type: 'settlement' };
+  state.longestRoadHolder = 0;
+  state.longestRoadLength = 5;
+
+  const probs = computeWinProbabilities(state);
+  assert.equal(probs.length, 4);
+  const sum = probs.reduce((acc, item) => acc + item.winProb, 0);
+  assert.equal(sum, 100);
+  assert.equal(probs[1].rank, 1);
+  assert.ok(probs[1].winProb > probs[0].winProb, 'strong production engine should have higher win probability');
+
+  // On GAME_OVER, winner gets 100% and rank 1
+  state.phase = 'GAME_OVER';
+  state.winnerId = 1;
+  const overProbs = computeWinProbabilities(state);
+  assert.equal(overProbs[1].winProb, 100);
+  assert.equal(overProbs[1].rank, 1);
+  assert.equal(overProbs[0].winProb, 0);
+});
+
 
