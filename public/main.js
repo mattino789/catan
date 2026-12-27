@@ -384,7 +384,10 @@ function renderUI() {
       card.appendChild(wpRow);
     }
 
+    const bd = getVPBreakdown(state, p.id);
     const stats = el('div', 'player-stats');
+    stats.appendChild(el('span', '', `${dict.settlements}: ${bd.settlements}`));
+    stats.appendChild(el('span', '', `${dict.cities}: ${bd.cities}`));
     stats.appendChild(el('span', '', `${dict.cards}: ${totalCards(p.resources)}`));
     stats.appendChild(el('span', '', `${dict.roads}: ${p.longestRoadLength}`));
     stats.appendChild(el('span', '', `${dict.knights}: ${p.knightsPlayed}`));

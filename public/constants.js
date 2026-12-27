@@ -110,6 +110,8 @@ export const I18N = {
     winChanceTooltip: (pct, rank, pips, div, vp) =>
       `Szansa na wygraną: ${pct}% (#${rank})\nProdukcja: ${pips} oczek/rzut · Surowce: ${div}/5 · Jawne PZ: ${vp}`,
     cards: 'Karty',
+    settlements: 'Osady',
+    cities: 'Miasta',
     roads: 'Drogi',
     knights: 'Rycerze',
     longestRoad: 'Najdłuższa droga',
@@ -400,6 +402,8 @@ export const I18N = {
     winChanceTooltip: (pct, rank, pips, div, vp) =>
       `Win probability: ${pct}% (#${rank})\nProduction: ${pips} pips/roll · Resources: ${div}/5 · Public VP: ${vp}`,
     cards: 'Cards',
+    settlements: 'Settlements',
+    cities: 'Cities',
     roads: 'Roads',
     knights: 'Knights',
     longestRoad: 'Longest Road',
